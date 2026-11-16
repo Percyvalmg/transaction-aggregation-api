@@ -1,0 +1,15 @@
+{
+  "type": "record",
+  "name": "TransactionIngested",
+  "namespace": "com.percyvalmasuku.txagg.contracts.events",
+  "doc": "A canonical transaction was stored by ingestion-service. Topic txagg.transaction.ingested.v1, keyed by customer id (AD-5).",
+  "fields": [
+    {"name": "eventId", "type": "string", "doc": "Lower-case UUID, unique per emitted event; a resend carries the same one."},
+    {
+      "name": "occurredAt",
+      "type": {"type": "long", "logicalType": "timestamp-millis"},
+      "doc": "When ingestion-service stored the transaction and created the event, UTC."
+    },
+    {"name": "transaction", "type": "CanonicalTransaction"}
+  ]
+}

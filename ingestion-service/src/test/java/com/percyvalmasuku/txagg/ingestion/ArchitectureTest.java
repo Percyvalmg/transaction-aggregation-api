@@ -45,7 +45,8 @@ class ArchitectureTest {
                 ArchitectureRules::domainIsFreeOfSpring,
                 ArchitectureRules::coreIsFreeOfInfrastructureLibraries,
                 ArchitectureRules::coreUsesNoFloatingPoint,
-                ArchitectureRules::onlyConfigReadsTheSystemClock);
+                ArchitectureRules::onlyConfigReadsTheSystemClock,
+                ArchitectureRules::onlyMessagingProduces);
     }
 
     @ParameterizedTest
@@ -163,6 +164,27 @@ class ArchitectureTest {
         assertThat(violations).noneMatch(mentions("domain.DomainUsesInjectedClock"));
         assertThat(violations).noneMatch(mentions("adapter.out.OutboundMeasuresElapsedTime"));
         assertThat(violations).noneMatch(mentions("config.ConfigReadsSystemClock"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "adapter.out.persistence.PersistenceSendsWithKafkaTemplate | org.springframework.kafka.core.KafkaTemplate.send",
+        "adapter.in.InboundSendsWithProducer                       | org.apache.kafka.clients.producer.Producer.send",
+        "config.ConfigConstructsKafkaProducer                      | org.apache.kafka.clients.producer.KafkaProducer.<init>",
+        "config.ConfigCreatesProducer                              | org.springframework.kafka.core.ProducerFactory.createProducer"
+    })
+    void producerRuleFailsOnEachWayOfProducingOutsideMessaging(String fixtureClass, String access) {
+        List<String> violations = violations(ArchitectureRules.onlyMessagingProduces(FIXTURE));
+
+        assertThat(violations).anyMatch(violation(fixtureClass, access));
+    }
+
+    @Test
+    void producerRuleAllowsTheRelayAndWiringATemplate() {
+        List<String> violations = violations(ArchitectureRules.onlyMessagingProduces(FIXTURE));
+
+        assertThat(violations).noneMatch(mentions("adapter.out.messaging.SomeRelay"));
+        assertThat(violations).noneMatch(mentions("config.ConfigWiresKafkaTemplate"));
     }
 
     private static List<String> violations(ArchRule rule) {

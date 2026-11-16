@@ -52,6 +52,11 @@ class ScheduledCardIngestionIT {
                 assertThat(database.asAdmin("select count(*) from ingestion.canonical_transaction"
                                 + " where masked_card_ref !~ '^\\*{4}[0-9]{4}$'"))
                         .containsExactly("0");
+                // The scheduled poll is the ingest span: every outbox row holds its traceparent.
+                assertThat(database.asAdmin("select count(*) from ingestion.outbox"))
+                        .containsExactly(Long.toString(SEED_RECORDS * customers.size()));
+                assertThat(database.asAdmin("select count(*) from ingestion.outbox where traceparent is null"))
+                        .containsExactly("0");
 
                 List<String> emitted = mock.emitCard(customers.getFirst(), 2);
 

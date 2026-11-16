@@ -1,0 +1,48 @@
+{
+  "type": "record",
+  "name": "CanonicalTransaction",
+  "namespace": "com.percyvalmasuku.txagg.contracts.events",
+  "doc": "One canonical transaction, embedded unmodified in every transaction event (AD-5).",
+  "fields": [
+    {"name": "transactionId", "type": "string", "doc": "Lower-case UUID, generated at first insert and never changed."},
+    {"name": "customerId", "type": "string", "doc": "Lower-case UUID of the owning customer."},
+    {
+      "name": "source",
+      "type": {
+        "type": "enum",
+        "name": "Source",
+        "doc": "The source system the transaction came from.",
+        "symbols": ["CARD", "EFT", "CASH_VOUCHER", "POS"]
+      }
+    },
+    {"name": "sourceTxnId", "type": "string", "doc": "The transaction's id at its source; unique per source."},
+    {
+      "name": "amount",
+      "type": {"type": "bytes", "logicalType": "decimal", "precision": 19, "scale": 4},
+      "doc": "Positive amount; the sign is carried by direction."
+    },
+    {"name": "currency", "type": "string", "doc": "ISO 4217 code."},
+    {
+      "name": "direction",
+      "type": {
+        "type": "enum",
+        "name": "Direction",
+        "doc": "Money in (CREDIT) or out (DEBIT) of the customer's account.",
+        "symbols": ["CREDIT", "DEBIT"]
+      }
+    },
+    {
+      "name": "transactedAt",
+      "type": {"type": "long", "logicalType": "timestamp-millis"},
+      "doc": "When the transaction happened at the source, UTC."
+    },
+    {"name": "description", "type": "string"},
+    {"name": "mcc", "type": ["null", "string"], "default": null, "doc": "Merchant category code; card only."},
+    {
+      "name": "maskedCardRef",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "Last four digits only, as ****1234; card only."
+    }
+  ]
+}

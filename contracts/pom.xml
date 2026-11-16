@@ -13,9 +13,18 @@
   <artifactId>contracts</artifactId>
   <packaging>jar</packaging>
   <name>contracts</name>
-  <description>The only module services share: Avro schemas, topic names, Kafka client properties, taxonomy, source API descriptions and the demo customer fixture. Resource files only: no Java API.</description>
+  <description>The only module services share: Avro schemas, topic names, Kafka client properties, taxonomy, source API descriptions and the demo customer fixture. Its only Java is the Avro classes generated from the event schemas and the topic-name constants; it depends on Avro and the Apicurio serde so every service gets identical classes and serialisers.</description>
 
   <dependencies>
+    <dependency>
+      <groupId>org.apache.avro</groupId>
+      <artifactId>avro</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.apicurio</groupId>
+      <artifactId>apicurio-registry-avro-serde-kafka</artifactId>
+    </dependency>
+
     <dependency>
       <groupId>io.swagger.parser.v3</groupId>
       <artifactId>swagger-parser</artifactId>
@@ -41,11 +50,27 @@
   <build>
     <plugins>
       <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-jar-plugin</artifactId>
-        <configuration>
-          <skipIfEmpty>false</skipIfEmpty>
-        </configuration>
+        <groupId>org.apache.avro</groupId>
+        <artifactId>avro-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>event-schemas</id>
+            <phase>generate-sources</phase>
+            <goals>
+              <goal>schema</goal>
+            </goals>
+            <configuration>
+              <sourceDirectory>${project.basedir}/src/main/avro</sourceDirectory>
+              <outputDirectory>${project.build.directory}/generated-sources/avro</outputDirectory>
+              <!-- The shared record first: TransactionIngested refers to it by name. -->
+              <imports>
+                <import>${project.basedir}/src/main/avro/CanonicalTransaction.avsc</import>
+              </imports>
+              <stringType>String</stringType>
+              <enableDecimalLogicalType>true</enableDecimalLogicalType>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
     </plugins>
   </build>

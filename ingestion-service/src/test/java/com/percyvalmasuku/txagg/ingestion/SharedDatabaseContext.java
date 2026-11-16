@@ -9,7 +9,8 @@ import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * The service context, without the demo profile, on the shared database. Test classes that extend
- * it share one context; each test starts with no cursor and no transaction.
+ * it share one context; each test starts with no cursor, no transaction
+ * and no outbox row.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 abstract class SharedDatabaseContext {
@@ -26,7 +27,7 @@ abstract class SharedDatabaseContext {
 
     @BeforeEach
     void emptyTheStore() {
-        jdbc.sql("truncate canonical_transaction, source_cursor").update();
+        jdbc.sql("truncate outbox, canonical_transaction, source_cursor restart identity").update();
     }
 
     long count(String sql) {

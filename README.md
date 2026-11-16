@@ -62,6 +62,16 @@ request; `TXAGG_MOCK_GENERATOR_ENABLED=false` switches it off.
 customer's cursor and stores only what is new. `TXAGG_INGESTION_SCHEDULER_ENABLED=false` switches
 polling off.
 
+Every stored transaction is published, and nothing else. Each newly stored transaction gets an
+`outbox` row in the same database transaction; an outbox relay, the only Kafka producer in the
+service, publishes pending rows every second (`TXAGG_OUTBOX_RELAY_INTERVAL`), at most 100 at a time
+(`TXAGG_OUTBOX_BATCH_SIZE`), as `TransactionIngested` Avro events on
+`txagg.transaction.ingested.v1` (3 partitions, `TXAGG_KAFKA_PARTITIONS`), keyed by customer id, with
+the schema registered in Apicurio Registry as `txagg.transaction.ingested.v1-value`. A row is
+marked published only after the broker acknowledged it, so a broker outage or a restart delays
+events but loses none; delivery is at-least-once, and a resent event keeps its `eventId`. The event
+schemas, the topic name and the Kafka client settings every service imports live in `contracts`.
+
 ## Build and test
 
 For development, with JDK 25 (Temurin) and Docker. The order is the one CI uses.

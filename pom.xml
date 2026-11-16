@@ -35,6 +35,11 @@
     <!-- Versions from the Stack table of the architecture spine. -->
     <archunit.version>1.5.1</archunit.version>
     <testcontainers.version>2.0.5</testcontainers.version>
+    <!-- Events (AD-5): Avro specific records and the Apicurio Registry serde. -->
+    <avro.version>1.12.2</avro.version>
+    <apicurio-registry.version>3.3.4</apicurio-registry.version>
+    <!-- Avro refuses generated classes outside this package (SPIKE-01); every test JVM sets it. -->
+    <avro.serializable-packages>com.percyvalmasuku.txagg.contracts.events</avro.serializable-packages>
     <!-- Test-only OpenAPI tooling for the source descriptions. The parser is the one the validator
          is built against, so both see the same model. -->
     <swagger-parser.version>2.1.41</swagger-parser.version>
@@ -53,6 +58,16 @@
         <groupId>com.percyvalmasuku.txagg</groupId>
         <artifactId>contracts</artifactId>
         <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.avro</groupId>
+        <artifactId>avro</artifactId>
+        <version>${avro.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.apicurio</groupId>
+        <artifactId>apicurio-registry-avro-serde-kafka</artifactId>
+        <version>${apicurio-registry.version}</version>
       </dependency>
       <dependency>
         <groupId>com.tngtech.archunit</groupId>
@@ -84,6 +99,9 @@
             <includes>
               <include>**/*Test.java</include>
             </includes>
+            <systemPropertyVariables>
+              <org.apache.avro.SERIALIZABLE_PACKAGES>${avro.serializable-packages}</org.apache.avro.SERIALIZABLE_PACKAGES>
+            </systemPropertyVariables>
           </configuration>
         </plugin>
         <!-- Integration tests: classes ending in IT, Testcontainers. -->
@@ -94,7 +112,16 @@
             <includes>
               <include>**/*IT.java</include>
             </includes>
+            <systemPropertyVariables>
+              <org.apache.avro.SERIALIZABLE_PACKAGES>${avro.serializable-packages}</org.apache.avro.SERIALIZABLE_PACKAGES>
+            </systemPropertyVariables>
           </configuration>
+        </plugin>
+        <!-- Generates the event classes in contracts from its .avsc files. -->
+        <plugin>
+          <groupId>org.apache.avro</groupId>
+          <artifactId>avro-maven-plugin</artifactId>
+          <version>${avro.version}</version>
         </plugin>
       </plugins>
     </pluginManagement>

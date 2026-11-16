@@ -1,28 +1,43 @@
 package com.percyvalmasuku.txagg.ingestion.config;
 
+import com.percyvalmasuku.txagg.contracts.Topics;
+import com.percyvalmasuku.txagg.contracts.events.TransactionIngested;
 import com.percyvalmasuku.txagg.ingestion.adapter.in.scheduler.PollScheduler;
+import com.percyvalmasuku.txagg.ingestion.adapter.in.scheduler.RelayScheduler;
+import com.percyvalmasuku.txagg.ingestion.adapter.out.messaging.KafkaOutboxRelay;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.card.CardSourceSettings;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.card.CardTransactionSource;
 import com.percyvalmasuku.txagg.ingestion.application.FetchSourceForCustomer;
 import com.percyvalmasuku.txagg.ingestion.application.IngestionStore;
+import com.percyvalmasuku.txagg.ingestion.application.OutboxRelay;
 import com.percyvalmasuku.txagg.ingestion.application.PollRegisteredCustomers;
 import com.percyvalmasuku.txagg.ingestion.application.TransactionSource;
 import com.percyvalmasuku.txagg.ingestion.domain.Source;
 import java.time.Clock;
 import java.util.List;
+import java.util.Map;
+import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.producer.ProducerConfig;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.kafka.config.TopicBuilder;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * Wires the ingestion unit of work with every {@link TransactionSource} adapter in the context, the
- * poll round over registered customers and wired sources, and its scheduler.
+ * poll round over registered customers and wired sources, the outbox relay, the topic it publishes
+ * to, and the two schedulers. Each scheduler can be switched off on its own.
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(IngestionProperties.class)
+@EnableScheduling
+@EnableConfigurationProperties({IngestionProperties.class, OutboxProperties.class, TopicProperties.class})
 public class IngestionConfig {
 
     /** The card adapter, with its own HTTP client and timeouts; closed with the context. */
@@ -51,15 +66,63 @@ public class IngestionConfig {
         return new PollRegisteredCustomers(store, unit, wired);
     }
 
-    /** The trigger; absent when {@code txagg.ingestion.scheduler.enabled=false}. */
+    /**
+     * {@code txagg.transaction.ingested.v1}, declared here because this service is its sole
+     * producer (AD-5); the broker creates no topic on its own. Created at start-up by Spring
+     * Boot's {@code KafkaAdmin}.
+     */
+    @Bean
+    NewTopic transactionIngestedTopic(TopicProperties topic) {
+        return TopicBuilder.name(Topics.TRANSACTION_INGESTED)
+                .partitions(topic.partitions())
+                .replicas(topic.replicationFactor())
+                .build();
+    }
+
+    /**
+     * The relay's template, the service's only one: the shared client settings of Spring Boot's
+     * producer factory, plus a {@code max.block.ms} no longer than the relay's send timeout, so a
+     * send that waits for broker metadata fails the batch instead of blocking it.
+     */
+    @Bean
+    @SuppressWarnings("unchecked")
+    KafkaTemplate<String, TransactionIngested> outboxKafkaTemplate(
+            ProducerFactory<?, ?> producerFactory, OutboxProperties outbox) {
+        return new KafkaTemplate<>(
+                (ProducerFactory<String, TransactionIngested>) producerFactory,
+                Map.of(ProducerConfig.MAX_BLOCK_MS_CONFIG, outbox.sendTimeout().toMillis()));
+    }
+
+    @Bean
+    KafkaOutboxRelay outboxRelay(
+            JdbcClient jdbc,
+            PlatformTransactionManager transactionManager,
+            KafkaTemplate<String, TransactionIngested> outboxKafkaTemplate,
+            Clock clock,
+            OutboxProperties outbox) {
+        return new KafkaOutboxRelay(
+                jdbc, transactionManager, outboxKafkaTemplate, clock, outbox.batchSize(), outbox.sendTimeout());
+    }
+
+    /** The poll trigger; absent when {@code txagg.ingestion.scheduler.enabled=false}. */
     @Configuration(proxyBeanMethods = false)
-    @EnableScheduling
     @ConditionalOnBooleanProperty(name = "txagg.ingestion.scheduler.enabled", matchIfMissing = true)
     static class SchedulerConfig {
 
         @Bean
         PollScheduler pollScheduler(PollRegisteredCustomers poll) {
             return new PollScheduler(poll);
+        }
+    }
+
+    /** The relay trigger; absent when {@code txagg.outbox.relay.enabled=false}. */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnBooleanProperty(name = "txagg.outbox.relay.enabled", matchIfMissing = true)
+    static class RelaySchedulerConfig {
+
+        @Bean
+        RelayScheduler relayScheduler(OutboxRelay relay) {
+            return new RelayScheduler(relay);
         }
     }
 }

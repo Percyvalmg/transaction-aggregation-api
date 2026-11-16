@@ -14,3 +14,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-4-card-transactions-are-collected-on-a-schedule.md`
   summary: A card cursor ahead of the source (mock-sources restarted and re-seeded, so fewer records than the stored cursor position) silently skips the next records until the source grows past it (medium, unverified).
   evidence: `CardTransactionSource.fetchPage` returns an empty page when `content.size() <= position` and ignores `totalElements`. The card contract promises append-only arrival order, so only the in-memory mock breaks it on restart. Settle by restarting `mock-sources` under compose after a poll, emitting records, and checking whether they are stored; if not, give the mock persistent or restart-stable records, or detect `totalElements` below the cursor.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-5-every-stored-transaction-is-published-and-nothing-else.md`
+  summary: Prove that each service's `main` sets `org.apache.avro.SERIALIZABLE_PACKAGES`; tests start contexts without `main` and inherit the property from surefire/failsafe.
+  evidence: Deleting the `setProperty` line in any `main` leaves every test green; a deployed consumer would then fail to instantiate `TransactionIngested`. Close it when the first consumer (Story 1.6 / Epic 3) lands, e.g. an e2e check against the running container.
