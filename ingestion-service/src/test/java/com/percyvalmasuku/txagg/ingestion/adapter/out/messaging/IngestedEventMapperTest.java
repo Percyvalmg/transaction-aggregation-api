@@ -88,7 +88,9 @@ class IngestedEventMapperTest {
 
     @Test
     void anAmountFinerThanFourDecimalsIsRefusedNotRounded() {
-        assertThatThrownBy(() -> IngestedEventMapper.toEvent(row("CARD", "1.00001", "DEBIT", null, null)))
+        OutboxRow tooFine = row("CARD", "1.00001", "DEBIT", null, null);
+
+        assertThatThrownBy(() -> IngestedEventMapper.toEvent(tooFine))
                 .isInstanceOf(ArithmeticException.class);
     }
 }

@@ -72,7 +72,8 @@ class TopicPropertiesTest {
     @ValueSource(strings = {"txagg.kafka.partitions", "txagg.kafka.replication-factor"})
     void zeroOrNegativeIsRefused(String property) {
         for (String value : new String[] {"0", "-1"}) {
-            assertThatThrownBy(() -> bind(Map.of(), yamlWith(property, value)))
+            Map<String, Object> yaml = yamlWith(property, value);
+            assertThatThrownBy(() -> bind(Map.of(), yaml))
                     .as("%s=%s", property, value)
                     .isInstanceOf(BindException.class);
         }

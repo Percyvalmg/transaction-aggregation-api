@@ -121,7 +121,7 @@ class EventContractsTest {
                 "spring.kafka.consumer.auto-offset-reset", "earliest",
                 "spring.kafka.properties.apicurio.registry.url", "${txagg.registry.url}",
                 "spring.kafka.properties.apicurio.registry.auto-register", "true",
-                "spring.kafka.properties.apicurio.registry.use-specific-avro-reader", "true"));
-        assertThat(shared).containsEntry("spring.kafka.properties.apicurio.registry.headers.enabled", "false");
+                "spring.kafka.properties.apicurio.registry.use-specific-avro-reader", "true"))
+                .containsEntry("spring.kafka.properties.apicurio.registry.headers.enabled", "false");
     }
 }

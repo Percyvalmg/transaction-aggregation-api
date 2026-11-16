@@ -100,7 +100,7 @@ class MigrationsIT {
     @Test
     void outboxHoldsTheEventIdentityAndNoPayload() throws Exception {
         IngestionDatabase database = IngestionDatabase.fresh();
-        try (ConfigurableApplicationContext ignored = start(database)) {
+        try (ConfigurableApplicationContext _ = start(database)) {
             assertThat(database.asAdmin("""
                             select column_name || ':' || is_nullable || ':' || data_type
                               from information_schema.columns
@@ -140,7 +140,7 @@ class MigrationsIT {
         IngestionDatabase database = IngestionDatabase.fresh();
         Map<String, Object> beforeOutbox = new HashMap<>(database.properties());
         beforeOutbox.put("spring.flyway.target", "1");
-        try (ConfigurableApplicationContext ignored = new SpringApplicationBuilder(IngestionServiceApplication.class)
+        try (ConfigurableApplicationContext _ = new SpringApplicationBuilder(IngestionServiceApplication.class)
                 .web(WebApplicationType.NONE)
                 .run(IngestionDatabase.arguments(beforeOutbox))) {
             // A Story 1.4 database: the store without the outbox.
@@ -154,7 +154,7 @@ class MigrationsIT {
                     '2026-11-15T22:30:00Z', 'Synthetic purchase', '2026-11-16T10:00:00Z')"""
                 .formatted(id, UUID.randomUUID()));
 
-        try (ConfigurableApplicationContext ignored = start(database)) {
+        try (ConfigurableApplicationContext _ = start(database)) {
             assertThat(database.asAdmin("select transaction_id || ':' || (published_at is null) || ':'"
                             + " || (traceparent is null) || ':' || (occurred_at = '2026-11-16T10:00:00Z')"
                             + " from ingestion.outbox"))

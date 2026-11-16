@@ -91,7 +91,7 @@ public class KafkaOutboxRelay implements OutboxRelay {
                 if (acknowledgements.stream().anyMatch(CompletableFuture::isCompletedExceptionally)) {
                     throw new OutboxPublishException("a send was not acknowledged", null);
                 }
-                acknowledgements.add(kafka.send(record(row)));
+                acknowledgements.add(kafka.send(producerRecord(row)));
             }
             awaitAll(acknowledgements, deadline);
             markPublished(batch);
@@ -106,7 +106,7 @@ public class KafkaOutboxRelay implements OutboxRelay {
 
     private List<OutboxRow> lockBatch() {
         return jdbc.sql("""
-                        select o.id, o.event_id, o.occurred_at, o.traceparent,
+                        select o.id, o.event_id, o.occurred_at, o.traceparent as trace_context,
                                t.id as transaction_id, t.customer_id, t.source, t.source_txn_id,
                                t.amount, t.currency, t.direction, t.transacted_at, t.description,
                                t.mcc, t.masked_card_ref
@@ -127,7 +127,7 @@ public class KafkaOutboxRelay implements OutboxRelay {
                 rs.getLong("id"),
                 rs.getObject("event_id", UUID.class),
                 instant(rs, "occurred_at"),
-                rs.getString("traceparent"),
+                rs.getString("trace_context"),
                 rs.getObject("transaction_id", UUID.class),
                 rs.getObject("customer_id", UUID.class),
                 rs.getString("source"),
@@ -145,7 +145,7 @@ public class KafkaOutboxRelay implements OutboxRelay {
         return rs.getObject(column, OffsetDateTime.class).toInstant();
     }
 
-    private static ProducerRecord<String, TransactionIngested> record(OutboxRow row) {
+    private static ProducerRecord<String, TransactionIngested> producerRecord(OutboxRow row) {
         RecordHeaders headers = new RecordHeaders();
         if (row.traceparent() != null) {
             headers.add(TRACEPARENT_HEADER, row.traceparent().getBytes(StandardCharsets.US_ASCII));

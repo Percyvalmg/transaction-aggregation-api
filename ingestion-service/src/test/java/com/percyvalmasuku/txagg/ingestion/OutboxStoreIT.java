@@ -123,7 +123,7 @@ class OutboxStoreIT extends SharedDatabaseContext {
         FetchSourceForCustomer unit = new FetchSourceForCustomer(store, List.of(card), new MutableClock(NOW), LEASE);
 
         UnitOutcome outcome;
-        try (FailingInsert ignored = FailingInsert.on(DATABASE, "CARD-1")) {
+        try (FailingInsert _ = FailingInsert.on(DATABASE, "CARD-1")) {
             outcome = unit.run(Source.CARD, customer);
         }
 
@@ -147,7 +147,7 @@ class OutboxStoreIT extends SharedDatabaseContext {
         UUID holder = claim();
         Span span = openTelemetry.getTracer("outbox-store-it").spanBuilder("ingest").startSpan();
         SpanContext context = span.getSpanContext();
-        try (Scope ignored = span.makeCurrent()) {
+        try (Scope _ = span.makeCurrent()) {
             storePage(holder, Optional.empty(), "1:0", "C-1", "C-2");
         } finally {
             span.end();
@@ -156,6 +156,6 @@ class OutboxStoreIT extends SharedDatabaseContext {
         assertThat(context.isValid()).isTrue();
         String expected = "00-" + context.getTraceId() + "-" + context.getSpanId() + "-" + context.getTraceFlags().asHex();
         assertThat(expected).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}");
-        assertThat(outbox()).hasSize(2).allSatisfy(row -> assertThat(row.get("traceparent")).isEqualTo(expected));
+        assertThat(outbox()).hasSize(2).allSatisfy(row -> assertThat(row).containsEntry("traceparent", expected));
     }
 }

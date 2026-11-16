@@ -178,11 +178,11 @@ class OutboxRelayIT {
 
     private static List<ConsumerRecord<String, TransactionIngested>> eventsWithIds(Collection<String> eventIds) {
         Set<String> wanted = Set.copyOf(eventIds);
-        return events().stream().filter(record -> wanted.contains(record.value().getEventId())).toList();
+        return events().stream().filter(event -> wanted.contains(event.value().getEventId())).toList();
     }
 
-    private static String header(ConsumerRecord<?, ?> record, String name) {
-        Header header = record.headers().lastHeader(name);
+    private static String header(ConsumerRecord<?, ?> consumed, String name) {
+        Header header = consumed.headers().lastHeader(name);
         return header == null ? null : new String(header.value(), StandardCharsets.US_ASCII);
     }
 
@@ -191,7 +191,7 @@ class OutboxRelayIT {
         try (ConfigurableApplicationContext context = start(false)) {
             OpenTelemetry openTelemetry = context.getBean(OpenTelemetry.class);
             Span span = openTelemetry.getTracer("outbox-relay-it").spanBuilder("ingest").startSpan();
-            try (Scope ignored = span.makeCurrent()) {
+            try (Scope _ = span.makeCurrent()) {
                 storePage(context, 3);
             } finally {
                 span.end();
@@ -225,11 +225,11 @@ class OutboxRelayIT {
 
         // The schema id travels in the value (magic byte 0, then the id), not in headers.
         List<ConsumerRecord<String, byte[]>> raw = topic(new ByteArrayDeserializer()).stream()
-                .filter(record -> customer.toString().equals(record.key()))
+                .filter(message -> customer.toString().equals(message.key()))
                 .toList();
-        assertThat(raw).hasSize(3).allSatisfy(record -> {
-            assertThat(record.value()[0]).isZero();
-            assertThat(StreamSupport.stream(record.headers().spliterator(), false).map(Header::key))
+        assertThat(raw).hasSize(3).allSatisfy(message -> {
+            assertThat(message.value()[0]).isZero();
+            assertThat(StreamSupport.stream(message.headers().spliterator(), false).map(Header::key))
                     .containsExactly("traceparent");
         });
 
@@ -302,7 +302,7 @@ class OutboxRelayIT {
             await().atMost(PATIENCE).pollInterval(Duration.ofSeconds(1)).untilAsserted(() -> {
                 try {
                     relay.publishBatch();
-                } catch (RuntimeException e) {
+                } catch (RuntimeException _) {
                     // The producer is still reconnecting; the next batch retries.
                 }
                 assertThat(pending()).isZero();
@@ -340,7 +340,7 @@ class OutboxRelayIT {
         }
         assertThat(pending()).as("stopped before the relay ran").isEqualTo(4);
 
-        try (ConfigurableApplicationContext ignored = start(true)) {
+        try (ConfigurableApplicationContext _ = start(true)) {
             // No manual call: the scheduled relay publishes.
             await().atMost(PATIENCE).untilAsserted(() -> assertThat(pending()).isZero());
         }
@@ -369,7 +369,7 @@ class OutboxRelayIT {
             storePage(context, 3);
             List<String> eventIds = outbox().stream().map(OutboxRow::eventId).toList();
 
-            try (FailingOutboxMark ignored = FailingOutboxMark.on(DATABASE)) {
+            try (FailingOutboxMark _ = FailingOutboxMark.on(DATABASE)) {
                 assertThatThrownBy(relay::publishBatch).isInstanceOf(RuntimeException.class);
             }
             assertThat(pending()).as("rows stay pending").isEqualTo(3);

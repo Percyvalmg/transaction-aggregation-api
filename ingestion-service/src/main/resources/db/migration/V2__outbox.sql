@@ -27,4 +27,4 @@ create index outbox_pending_ix on outbox (id) where published_at is null;
 -- Transactions stored before this migration get their pending row too, oldest first, so they are
 -- published like every other; they were stored outside any span this table recorded.
 insert into outbox (event_id, transaction_id, occurred_at)
-select gen_random_uuid(), id, ingested_at from canonical_transaction order by ingested_at, id;
+select gen_random_uuid(), id, ingested_at from canonical_transaction order by ingested_at asc, id asc;

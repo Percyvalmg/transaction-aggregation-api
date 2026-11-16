@@ -183,8 +183,9 @@ class ArchitectureTest {
     void producerRuleAllowsTheRelayAndWiringATemplate() {
         List<String> violations = violations(ArchitectureRules.onlyMessagingProduces(FIXTURE));
 
-        assertThat(violations).noneMatch(mentions("adapter.out.messaging.SomeRelay"));
-        assertThat(violations).noneMatch(mentions("config.ConfigWiresKafkaTemplate"));
+        assertThat(violations)
+                .noneMatch(mentions("adapter.out.messaging.SomeRelay"))
+                .noneMatch(mentions("config.ConfigWiresKafkaTemplate"));
     }
 
     private static List<String> violations(ArchRule rule) {

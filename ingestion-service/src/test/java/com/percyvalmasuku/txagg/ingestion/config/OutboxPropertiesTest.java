@@ -83,7 +83,8 @@ class OutboxPropertiesTest {
     @ValueSource(strings = {"txagg.outbox.relay-interval", "txagg.outbox.send-timeout"})
     void zeroOrNegativeDurationIsRefused(String property) {
         for (String value : List.of("0s", "-1s")) {
-            assertThatThrownBy(() -> bind(Map.of(), yamlWith(property, value)))
+            Map<String, Object> yaml = yamlWith(property, value);
+            assertThatThrownBy(() -> bind(Map.of(), yaml))
                     .as("%s=%s", property, value)
                     .isInstanceOf(BindException.class);
         }
@@ -92,7 +93,9 @@ class OutboxPropertiesTest {
     @ParameterizedTest
     @ValueSource(strings = {"0", "-1"})
     void batchSizeBelowOneIsRefused(String value) {
-        assertThatThrownBy(() -> bind(Map.of(), yamlWith("txagg.outbox.batch-size", value)))
+        Map<String, Object> yaml = yamlWith("txagg.outbox.batch-size", value);
+
+        assertThatThrownBy(() -> bind(Map.of(), yaml))
                 .isInstanceOf(BindException.class);
     }
 }
