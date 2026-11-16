@@ -1,0 +1,37 @@
+# Category taxonomy
+
+Fixed, two-level taxonomy for SPEC-transaction-aggregation-api, oriented to small-business bookkeeping. Seeded as reference data by migration with stable category codes; not a Java enum. Customers cannot add categories.
+
+## Categories
+
+| Group | Category | Typical signal |
+|---|---|---|
+| Income | Sales revenue | POS settlements, card acquiring credits |
+| Income | Other income | Interest, refunds received |
+| Cost of sales | Stock & supplies | Wholesaler MCCs, supplier keywords |
+| Operating | Payroll & wages | "salary", "wages" in EFT references |
+| Operating | Rent & premises | "rent", "lease" |
+| Operating | Utilities | Electricity, water, municipal |
+| Operating | Telecoms & internet | MCC 4814, ISP names |
+| Operating | Fuel & transport | MCC 5541, 5542, tolls |
+| Operating | Vehicle & equipment | Repairs, hardware MCCs |
+| Operating | Software & subscriptions | SaaS merchant names |
+| Operating | Marketing & advertising | Ad platform names |
+| Operating | Professional services | Accountants, legal |
+| Operating | Insurance | Insurer names |
+| Operating | Travel & entertainment | Airline, hotel, restaurant MCCs |
+| Financial | Bank fees & interest | Fee descriptors |
+| Financial | Loan repayments | Loan references |
+| Statutory | Tax & levies | SARS, VAT, PAYE, UIF |
+| Movements | Transfers | Own-account transfers |
+| Movements | Cash withdrawals & deposits | ATM, cash voucher |
+| — | Uncategorised | No rule matched |
+
+Signals are illustrative. The MCC map and keyword rule set are built during implementation.
+
+## Rules
+
+- Precedence: customer override on the transaction, then MCC mapping (card) or keyword rules (other sources), then Uncategorised.
+- Uncategorised is a real category, never null.
+- Transfers are excluded from spend totals.
+- Aggregates roll up by category and by group.
