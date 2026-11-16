@@ -1,0 +1,17 @@
+{
+  "description": "The three synthetic demo customers. This file is the only definition of their ids: mocks, seed data, realm users and tests read it.",
+  "customers": [
+    {
+      "customerId": "2540e6ad-271b-41a3-8772-171d45777b1f",
+      "displayName": "Demo Spaza Shop"
+    },
+    {
+      "customerId": "fb52b3e8-aff6-4e69-879c-f5a3d8d05046",
+      "displayName": "Demo Hair Salon"
+    },
+    {
+      "customerId": "6c688ae1-6791-470c-a79a-239229365de3",
+      "displayName": "Demo Courier Services"
+    }
+  ]
+}

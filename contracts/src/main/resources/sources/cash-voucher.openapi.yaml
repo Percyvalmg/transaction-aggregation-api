@@ -1,0 +1,148 @@
+openapi: 3.0.3
+info:
+  title: CASH_VOUCHER source
+  version: 1.0.0
+  description: |
+    Cash voucher events of one account, read forward from a sequence number.
+
+    - Events are returned in arrival order, which is the order of `seq`. `seq` increases strictly
+      in arrival order across the whole source, which is not necessarily the order of
+      `occurredAtEpochMs`. Arrival order is append-only.
+    - `voucherEventId` is unique across all customers of this source.
+    - `value` is a positive JSON decimal number with up to two decimal places, in `currencyCode`.
+      Direction is given by `eventType`: `ISSUED` is money out (debit), `REDEEMED` is money in
+      (credit).
+    - `occurredAtEpochMs` is the number of milliseconds since 1970-01-01T00:00:00Z.
+    - Pagination: pass `sinceSeq=0` for the first request, then the `lastSeq` of the previous
+      response. Each response holds at most `max` events with `seq` greater than `sinceSeq`.
+      `lastSeq` is the highest `seq` returned, or `sinceSeq` itself when no event is returned.
+    - The customer is identified by `accountRef`. An `accountRef` that is well formed but unknown
+      to the source gets an empty list, not an error.
+servers:
+  - url: http://mock-sources:8080
+paths:
+  /cash-vouchers/events:
+    get:
+      operationId: listCashVoucherEvents
+      summary: An account's cash voucher events after a sequence number.
+      parameters:
+        - name: accountRef
+          in: query
+          required: true
+          description: The customer, as a lower-case UUID.
+          schema:
+            type: string
+            format: uuid
+        - name: sinceSeq
+          in: query
+          required: true
+          description: Return events with a `seq` greater than this.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - name: max
+          in: query
+          required: false
+          description: Maximum events returned.
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        '200':
+          description: The events after `sinceSeq`, possibly none.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CashVoucherEvents'
+              example:
+                events:
+                  - voucherEventId: CV-000913
+                    seq: 913
+                    value: 500.00
+                    currencyCode: ZAR
+                    eventType: ISSUED
+                    occurredAtEpochMs: 1763280930000
+                    outlet: Demo Cash Outlet 12
+                lastSeq: 913
+        '400':
+          description: >-
+            A parameter is missing or invalid. The detail never repeats the value sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CashVoucherError'
+              example:
+                status: 400
+                detail: sinceSeq must be an integer of 0 or more
+components:
+  schemas:
+    CashVoucherEvents:
+      type: object
+      additionalProperties: false
+      required: [events, lastSeq]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/CashVoucherEvent'
+        lastSeq:
+          type: integer
+          format: int64
+          minimum: 0
+    CashVoucherEvent:
+      type: object
+      additionalProperties: false
+      required:
+        - voucherEventId
+        - seq
+        - value
+        - currencyCode
+        - eventType
+        - occurredAtEpochMs
+        - outlet
+      properties:
+        voucherEventId:
+          type: string
+          minLength: 1
+          description: Unique across all customers of this source.
+        seq:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Position in the source's arrival order.
+        value:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          multipleOf: 0.01
+          description: Positive decimal number in `currencyCode`.
+        currencyCode:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          description: ISO 4217 code.
+        eventType:
+          type: string
+          enum: [ISSUED, REDEEMED]
+          description: '`ISSUED` is a debit, `REDEEMED` is a credit.'
+        occurredAtEpochMs:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Milliseconds since the Unix epoch.
+        outlet:
+          type: string
+          description: Where the voucher was issued or redeemed.
+    CashVoucherError:
+      type: object
+      additionalProperties: false
+      required: [status, detail]
+      properties:
+        status:
+          type: integer
+          enum: [400]
+        detail:
+          type: string

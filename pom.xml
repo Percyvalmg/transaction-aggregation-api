@@ -35,6 +35,10 @@
     <!-- Versions from the Stack table of the architecture spine. -->
     <archunit.version>1.5.1</archunit.version>
     <testcontainers.version>2.0.5</testcontainers.version>
+    <!-- Test-only OpenAPI tooling for the source descriptions. The parser is the one the validator
+         is built against, so both see the same model. -->
+    <swagger-parser.version>2.1.41</swagger-parser.version>
+    <openapi-request-validator.version>3.0.0</openapi-request-validator.version>
 
     <!-- -DskipTests skips every test, as usual. -DskipUnitTests=true skips *Test and leaves *IT running. -->
     <skipTests>false</skipTests>
@@ -54,6 +58,16 @@
         <groupId>com.tngtech.archunit</groupId>
         <artifactId>archunit-junit5</artifactId>
         <version>${archunit.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.swagger.parser.v3</groupId>
+        <artifactId>swagger-parser</artifactId>
+        <version>${swagger-parser.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.atlassian.oai</groupId>
+        <artifactId>openapi-request-validator-core</artifactId>
+        <version>${openapi-request-validator.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>

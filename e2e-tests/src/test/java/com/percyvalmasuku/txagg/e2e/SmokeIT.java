@@ -33,7 +33,9 @@ class SmokeIT {
         "query-api, QUERY_API_PORT, liveness",
         "query-api, QUERY_API_PORT, readiness",
         "ingestion-service, INGESTION_SERVICE_PORT, liveness",
-        "ingestion-service, INGESTION_SERVICE_PORT, readiness"
+        "ingestion-service, INGESTION_SERVICE_PORT, readiness",
+        "mock-sources, MOCK_SOURCES_PORT, liveness",
+        "mock-sources, MOCK_SOURCES_PORT, readiness"
     })
     void probeReportsUp(String service, String portVariable, String probe) throws Exception {
         URI uri = URI.create(baseUrl(service, portVariable) + "/actuator/health/" + probe);
@@ -96,6 +98,7 @@ class SmokeIT {
         return switch (service) {
             case "query-api" -> "8080";
             case "ingestion-service" -> "8081";
+            case "mock-sources" -> "8082";
             default -> throw new IllegalArgumentException("No default port for " + service);
         };
     }
