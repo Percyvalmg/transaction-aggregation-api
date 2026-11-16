@@ -159,10 +159,10 @@ NFR18: Schedule: build 2026-11-17 to 2026-11-27; submit by 2026-11-28; hard dead
 **Ingestion (AD-3, AD-4, AD-11, AD-12)**
 
 - The only ingestion unit of work is "fetch one source for one customer from its cursor"; scheduled polling and on-demand sync both call that one use case.
-- A unit locks its cursor row; a unit that finds it locked does not run. Cursors are opaque, follow arrival sequence and only move forward.
+- A unit claims its cursor row with a lease (`locked_until`, set by one conditional `UPDATE`, extended with each page, cleared at the end, expiring after a crash); a unit whose claim fails does not run. Cursors are opaque, follow arrival sequence and only move forward.
 - For each fetched page, the transaction rows, their outbox rows and the cursor advance commit in one local transaction. Insert uses `ON CONFLICT DO NOTHING` on `(source, source_txn_id)`. A canonical transaction is immutable after insert.
 - Only the outbox relay calls Kafka: lock a batch with `FOR UPDATE SKIP LOCKED` ordered by id, send, wait for every acknowledgement, mark published, all in one transaction. One relay instance per service.
-- One in-flight sync per customer is enforced by a unique partial index, not application locking. A source whose unit is already running is reported `IN_PROGRESS`. A sync is complete only when its outbox rows are published.
+- One in-flight sync per customer is enforced by a unique partial index, not application locking. A source whose unit is already running is reported `IN_PROGRESS` while the sync retries the claim, then runs its own unit. A sync is complete only when its outbox rows are published.
 - One `TransactionSource` port; one adapter per source in its own package under `adapter.out.source`, with its own HTTP client, timeouts, named circuit breaker and bulkhead. Resilience annotations only on `adapter.out` classes; retries only on the idempotent page fetch. Sources are polled on independent executions.
 - The four source OpenAPI descriptions are written before the mock or the adapters. Each adapter's contract test runs against the packaged `mock-sources` image, never a stub.
 
@@ -487,7 +487,7 @@ So that my data is complete and free of duplicates.
 
 **Given** the `ingestion` schema
 **When** the service's migrations run
-**Then** they create `customer_registry`, `source_cursor` keyed by `(source, customer_id)` with rows inserted on first use, and `canonical_transaction` with a unique constraint on `(source, source_txn_id)`
+**Then** they create `customer_registry`, `source_cursor` keyed by `(source, customer_id)` with a nullable `locked_until` and rows inserted on first use, and `canonical_transaction` with a unique constraint on `(source, source_txn_id)`
 **And** they create no other table
 **And** under the `demo` Spring profile an additional Flyway location seeds `customer_registry` from the demo customer fixture; without the profile the registry is empty
 
@@ -515,9 +515,18 @@ So that my data is complete and free of duplicates.
 **When** I count canonical transactions
 **Then** there is exactly one per `(source, source_txn_id)`, and each id is the one generated at first insert
 
-**Given** a unit of work holds the lock on a cursor row
+**Given** a unit of work starts for a source and customer
+**When** it claims the cursor
+**Then** it inserts the cursor row if absent (`ON CONFLICT DO NOTHING`) and claims it with one conditional `UPDATE` that sets `locked_until` to now plus `txagg.ingestion.cursor-lease` (2 minutes by default) where `locked_until` is null or in the past, taking now from the injected `Clock`
+**And** each page's transaction extends the lease, and the unit clears it when it ends, whether it succeeded or failed
+
+**Given** a unit of work holds the lease on a cursor row
 **When** a second unit starts for the same source and customer
-**Then** the second unit does not run
+**Then** its claim updates no row and the second unit does not run
+
+**Given** a unit that died holding a lease
+**When** the lease time has passed
+**Then** the next unit claims the cursor and runs, with no manual step
 
 **Given** a source that receives a new record whose transaction time is earlier than records already ingested
 **When** the next unit runs
@@ -1066,7 +1075,7 @@ So that I know what my transactions can be categorised as and which codes exist.
 
 **Given** the `contracts` module
 **When** I open the taxonomy file
-**Then** it holds every group and category of `category-taxonomy.md` (20 categories in 8 groups) with a group code, a category code, display names and an `excludedFromSpend` flag
+**Then** it holds every group and category of `category-taxonomy.md` (20 categories in 7 groups) with a group code, a category code, display names and an `excludedFromSpend` flag
 **And** codes are upper snake case
 **And** only `TRANSFERS` has `excludedFromSpend` true
 **And** `UNCATEGORISED` is the only category of the group `UNCATEGORISED`
@@ -1772,9 +1781,11 @@ So that I do not have to wait for the next scheduled poll.
 **Then** that source is `FAILED` with a `failureReason` of `SOURCE_UNAVAILABLE`, `TIMEOUT` or `REJECTED`
 **And** the other sources finish as `DONE`
 
-**Given** a source whose cursor row is already locked by a scheduled unit
+**Given** a source whose cursor is already claimed by a scheduled unit
 **When** the sync reaches that source
-**Then** the source is reported `IN_PROGRESS` until that unit ends, and then `DONE` or `FAILED` according to its outcome
+**Then** the source is reported `IN_PROGRESS` while the sync retries the claim at a short interval
+**And** once it holds the claim the sync runs its own unit for that source and reports that run's outcome as `DONE` or `FAILED`, so records that arrived after the scheduled unit's fetch are ingested too
+**And** if the claim is not obtained within `txagg.sync.source-wait` (30 seconds by default) the source is `FAILED` with `failureReason` `TIMEOUT`
 
 **Given** every source is `DONE` but some outbox rows written during the sync are not yet published
 **When** I read the sync
