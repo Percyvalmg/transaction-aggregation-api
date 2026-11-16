@@ -104,6 +104,8 @@ class PlatformIT {
         // No OTLP backend in this test.
         registry.add("management.otlp.metrics.export.enabled", () -> false);
         registry.add("management.tracing.export.otlp.enabled", () -> false);
+        // No card source in this test.
+        registry.add("txagg.ingestion.scheduler.enabled", () -> false);
     }
 
     private static String passwordFor(String schema) {

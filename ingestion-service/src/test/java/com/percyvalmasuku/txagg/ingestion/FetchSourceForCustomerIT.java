@@ -3,7 +3,11 @@ package com.percyvalmasuku.txagg.ingestion;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.percyvalmasuku.txagg.ingestion.adapter.in.scheduler.PollScheduler;
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.card.CardTransactionSource;
 import com.percyvalmasuku.txagg.ingestion.application.FetchSourceForCustomer;
+import com.percyvalmasuku.txagg.ingestion.application.PollRegisteredCustomers;
+import com.percyvalmasuku.txagg.ingestion.application.TransactionSource;
 import com.percyvalmasuku.txagg.ingestion.application.IngestionStore;
 import com.percyvalmasuku.txagg.ingestion.application.UnitOutcome;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.FakeSource;
@@ -25,6 +29,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.ApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -99,10 +104,20 @@ class FetchSourceForCustomerIT extends SharedDatabaseContext {
         assertThat(properties.cursorLease()).isEqualTo(Duration.ofMinutes(2));
     }
 
+    @Autowired
+    private List<TransactionSource> adapters;
+
+    @Autowired
+    private ApplicationContext context;
+
     @Test
-    void theWiredUseCaseHasNoAdapterYet() {
-        assertThatThrownBy(() -> wired.run(Source.CARD, UUID.randomUUID()))
+    void theCardAdapterIsTheOnlyWiredSourceAndTheSchedulerIsOff() {
+        assertThat(adapters).singleElement().isInstanceOf(CardTransactionSource.class)
+                .extracting(TransactionSource::source).isEqualTo(Source.CARD);
+        assertThatThrownBy(() -> wired.run(Source.EFT, UUID.randomUUID()))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThat(context.getBeansOfType(PollScheduler.class)).isEmpty();
+        assertThat(context.getBeansOfType(PollRegisteredCustomers.class)).hasSize(1);
     }
 
     @ParameterizedTest
