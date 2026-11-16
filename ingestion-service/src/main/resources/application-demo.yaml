@@ -1,0 +1,7 @@
+# The demo profile, which compose activates. It adds a Flyway location that registers the demo
+# customers of the contracts fixture; the core migrations hold no demo data.
+spring:
+  flyway:
+    locations:
+      - classpath:db/migration
+      - classpath:com/percyvalmasuku/txagg/ingestion/adapter/out/persistence/demo

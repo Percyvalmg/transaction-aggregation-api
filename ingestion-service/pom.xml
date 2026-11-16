@@ -13,7 +13,7 @@
   <artifactId>ingestion-service</artifactId>
   <packaging>jar</packaging>
   <name>ingestion-service</name>
-  <description>Source adapters, canonical store, outbox and relay. Skeleton until Story 1.3.</description>
+  <description>Source adapters, canonical store, outbox and relay.</description>
 
   <dependencies>
     <!-- The only module a service may depend on (AD-1). -->
