@@ -46,7 +46,8 @@ class ArchitectureTest {
                 ArchitectureRules::domainIsFreeOfSpring,
                 ArchitectureRules::coreIsFreeOfInfrastructureLibraries,
                 ArchitectureRules::coreUsesNoFloatingPoint,
-                ArchitectureRules::onlyConfigReadsTheSystemClock);
+                ArchitectureRules::onlyConfigReadsTheSystemClock,
+                ArchitectureRules::onlyApplicationWritesTheReadModel);
     }
 
     @ParameterizedTest
@@ -175,6 +176,19 @@ class ArchitectureTest {
         assertThat(violations).noneMatch(mentions("domain.DomainUsesInjectedClock"));
         assertThat(violations).noneMatch(mentions("adapter.out.OutboundMeasuresElapsedTime"));
         assertThat(violations).noneMatch(mentions("config.ConfigReadsSystemClock"));
+    }
+
+    @Test
+    void readModelWriteRuleFailsOnAWriteOutsideApplication() {
+        List<String> violations = violations(ArchitectureRules.onlyApplicationWritesTheReadModel(FIXTURE));
+
+        assertThat(violations).anyMatch(violation(
+                "adapter.in.kafka.ListenerWritesReadModel", "application.ReadModelStore.update"));
+        assertThat(violations).anyMatch(violation(
+                "adapter.in.kafka.ListenerWritesReadModel", "application.ReadModelStore.insert"));
+        assertThat(violations).noneMatch(mentions("application.SomeUseCase"));
+        assertThat(violations).noneMatch(mentions("adapter.out.persistence.SomeReadModelStore"));
+        assertThat(violations).noneMatch(mentions("adapter.in.kafka.ListenerLocksReadModel"));
     }
 
     private static List<String> violations(ArchRule rule) {

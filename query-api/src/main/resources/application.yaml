@@ -17,6 +17,19 @@ spring:
     create-schemas: false
   kafka:
     bootstrap-servers: ${txagg.kafka.bootstrap-servers}
+    admin:
+      # Without the broker the dead-letter topic cannot be declared, and the broker creates none:
+      # start-up fails and compose restarts the service.
+      fail-fast: true
+
+txagg:
+  # The zone in which a transaction's business date is its calendar date (TXAGG_BUSINESS_ZONE).
+  business-zone: Africa/Johannesburg
+  kafka:
+    # The dead-letter topic, declared by this service, its sole producer (TXAGG_KAFKA_PARTITIONS,
+    # TXAGG_KAFKA_REPLICATION_FACTOR); as many partitions as the ingested topic.
+    partitions: 3
+    replication-factor: 1
 
 server:
   port: 8080

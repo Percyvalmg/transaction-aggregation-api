@@ -18,3 +18,16 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-5-every-stored-transaction-is-published-and-nothing-else.md`
   summary: Prove that each service's `main` sets `org.apache.avro.SERIALIZABLE_PACKAGES`; tests start contexts without `main` and inherit the property from surefire/failsafe.
   evidence: Deleting the `setProperty` line in any `main` leaves every test green; a deployed consumer would then fail to instantiate `TransactionIngested`. Close it when the first consumer (Story 1.6 / Epic 3) lands, e.g. an e2e check against the running container.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-6-ingested-transactions-appear-in-the-read-model.md`
+  summary: A non-default `txagg.business-zone` is never shown to reach the stored `business_date` (medium).
+  evidence: `ReadModelPropertiesTest` checks binding only and every IT runs on the default zone; wiring a hard-coded Johannesburg zone into the listener passes every test. Close with an IT on another zone when a second zone becomes a requirement.
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-6-ingested-transactions-appear-in-the-read-model.md`
+  summary: After a registry restart, query-api dead-letters every not-yet-consumed record whose schema id it has not cached (registry answers 404) (medium).
+  evidence: The compose registry keeps schemas in memory (see the Story 1.1 entry on missing Kafka/registry volumes) while Kafka keeps records; `ListenerFailures` rightly treats 404 as poison. Settle with persistent registry storage.
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-6-ingested-transactions-appear-in-the-read-model.md`
+  summary: When the dead-letter send fails (DLT with fewer partitions than the ingested topic, or registry down while an invalid event is dead-lettered), recovery repeats on every poll with no delay (medium).
+  evidence: Poison records get `FixedBackOff(0, 0)` and the handler resets state on recovery failure, so the record is re-recovered at once; reached only by `TXAGG_KAFKA_PARTITIONS` drift between services or a registry outage during an invalid event. Needs a paced recovery-failure policy or a startup partition check.
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-6-ingested-transactions-appear-in-the-read-model.md`
+  summary: The shared `ErrorHandlingDeserializer` means a categoriser listener with Spring Kafka's default error handler would log and skip undeserialisable records instead of dead-lettering them (medium).
+  evidence: `txagg-kafka.properties` now wraps the value deserializer for every service; categoriser-service has no listener yet. Epic 3 must give its listener the same DLT/retry handler as query-api (AD-6).

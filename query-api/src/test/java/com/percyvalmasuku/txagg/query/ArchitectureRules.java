@@ -162,6 +162,26 @@ final class ArchitectureRules {
     }
 
     /**
+     * Every change to a read-model transaction goes through the one use case (AD-9): no class
+     * outside {@code application} calls {@code ReadModelStore.insert} or {@code update}. The class
+     * implementing the store is exempt; reading with {@code lock} is not a write.
+     */
+    static ArchRule onlyApplicationWritesTheReadModel(String root) {
+        String store = root + ".application.ReadModelStore";
+        return noClasses()
+                .that().resideInAPackage(root + "..")
+                .and().resideOutsideOfPackage(root + ".application..")
+                .and(DescribedPredicate.describe("do not implement ReadModelStore",
+                        (JavaClass javaClass) -> !javaClass.isAssignableTo(store)))
+                .should().accessTargetWhere(DescribedPredicate.describe("writes the read model", access ->
+                        access.getTarget() instanceof AccessTarget.CodeUnitAccessTarget target
+                                && target.getOwner().isAssignableTo(store)
+                                && Set.of("insert", "update").contains(target.getName())))
+                .as("no class outside application writes the read model")
+                .allowEmptyShould(true);
+    }
+
+    /**
      * Matches calls and method or constructor references alike, so {@code Instant::now} is caught
      * as {@code Instant.now()} is. {@code System.nanoTime} measures elapsed time and is allowed.
      */
