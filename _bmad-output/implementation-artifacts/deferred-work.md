@@ -7,3 +7,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-2-source-contracts-and-the-card-mock.md`
   summary: The CASH_VOUCHER description types `value` as a JSON number with `multipleOf: 0.01`, which a float-based validator may reject for valid amounts such as `19.99` (medium, unverified).
   evidence: Settle it in Story 2.2 by validating mock responses with values like `0.07` and `19.99` through the Atlassian validator; if they fail, drop `multipleOf` or switch to a pattern-checked decimal string.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-3-source-records-are-stored-once-each-whatever-the-source.md`
+  summary: No automated check that the packaged ingestion-service under compose registers the three fixture customers (demo seed found inside the Boot jar).
+  evidence: Medium, unverified as a regression risk. MigrationsIT runs from exploded classes and SmokeIT checks only health; the Boot-jar scan was confirmed by a manual compose run on 2026-11-16. An e2e assertion on `ingestion.customer_registry` (or an ingestion e2e in Story 1.4/1.6) would settle it.

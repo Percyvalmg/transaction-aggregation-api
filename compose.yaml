@@ -190,6 +190,7 @@ services:
       TXAGG_DB_NAME: txagg
       TXAGG_DB_PASSWORD: ${INGESTION_DB_PASSWORD:?Set INGESTION_DB_PASSWORD in .env (cp .env.example .env)}
       TXAGG_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      TXAGG_INGESTION_CURSOR_LEASE: ${TXAGG_INGESTION_CURSOR_LEASE:-2m}
     ports:
       - "127.0.0.1:${INGESTION_SERVICE_PORT:-8081}:8080"
     depends_on:

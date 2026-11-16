@@ -12,8 +12,18 @@ spring:
     schemas: ingestion
     default-schema: ingestion
     create-schemas: false
+    # A database seeded under the demo profile must still start without it: the demo seed is then
+    # an applied repeatable migration that is not resolved locally.
+    ignore-migration-patterns:
+      - "*:future"
+      - "repeatable:missing"
   kafka:
     bootstrap-servers: ${txagg.kafka.bootstrap-servers}
+
+txagg:
+  ingestion:
+    # How long a unit of work holds a cursor before another unit may claim it (TXAGG_INGESTION_CURSOR_LEASE).
+    cursor-lease: 2m
 
 server:
   port: 8080
