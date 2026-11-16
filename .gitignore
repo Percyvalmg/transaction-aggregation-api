@@ -1,0 +1,22 @@
+# build
+target/
+build/
+.gradle/
+*.class
+
+# IDE / tooling
+.idea/
+.vscode/
+.claude/settings.local.json
+.serena/
+_bmad/custom/config.user.toml
+
+# env
+.env
+.env.*
+!.env.example
+
+# macOS
+.DS_Store
+/.claude/skills/
+_bmad
