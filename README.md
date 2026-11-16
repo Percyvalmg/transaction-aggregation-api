@@ -36,12 +36,26 @@ Each port is published on `127.0.0.1` only and can be changed in `.env`.
 | --- | --- | --- |
 | `query-api` | http://localhost:8080 | `QUERY_API_PORT` |
 | `ingestion-service` | http://localhost:8081 | `INGESTION_SERVICE_PORT` |
+| `mock-sources` | http://localhost:8082 | `MOCK_SOURCES_PORT` |
 | Keycloak | http://localhost:8180 | `KEYCLOAK_PORT` |
 | Grafana (traces, metrics) | http://localhost:3000 | `GRAFANA_PORT` |
 
 Health, on each service: `GET /actuator/health/liveness` and `GET /actuator/health/readiness`.
-PostgreSQL, Kafka, the schema registry, `mock-sources` and `categoriser-service` stay inside the
-compose network.
+PostgreSQL, Kafka, the schema registry and `categoriser-service` stay inside the compose network.
+
+## Mock sources
+
+`mock-sources` stands in for the transaction sources. Each source's API is fixed by an OpenAPI
+description in `contracts/src/main/resources/sources/`, and the three demo customers are defined
+once, in `contracts/src/main/resources/fixtures/demo-customers.json`. The mock serves the `CARD`
+source at `GET /card/transactions?customerId=…&page=…&size=…` from synthetic, in-memory data. The
+seed (`TXAGG_MOCK_SEED`) fixes each record's id, amount, merchant and masked card; the times of the
+start-up records are counted back from the moment the mock starts. `POST /admin/emit` with a JSON body such as
+`{"source":"CARD","customerId":"…","count":3,"transactedAt":"2026-11-01T08:00:00Z"}` appends new
+records for a demo customer at the end of the source's arrival order; `transactedAt` is optional
+and a past time stands for a late arrival. A background generator appends one record per demo
+customer every 20 seconds (`TXAGG_MOCK_GENERATOR_INTERVAL`), so new transactions appear without any
+request; `TXAGG_MOCK_GENERATOR_ENABLED=false` switches it off.
 
 ## Build and test
 

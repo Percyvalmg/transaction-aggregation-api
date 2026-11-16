@@ -14,19 +14,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The fourth deployable starts on its own: health and JSON logs, no database and no Kafka. */
-@SpringBootTest(
-        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {
-            "management.otlp.metrics.export.enabled=false",
-            "management.tracing.export.otlp.enabled=false"
-        })
+@RunningMock
 @ExtendWith(OutputCaptureExtension.class)
 class MockSourcesApplicationTest {
 

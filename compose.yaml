@@ -168,6 +168,11 @@ services:
         MODULE: mock-sources
     environment:
       <<: *jvm-environment
+      TXAGG_MOCK_SEED: ${TXAGG_MOCK_SEED:-20261116}
+      TXAGG_MOCK_GENERATOR_ENABLED: ${TXAGG_MOCK_GENERATOR_ENABLED:-true}
+      TXAGG_MOCK_GENERATOR_INTERVAL: ${TXAGG_MOCK_GENERATOR_INTERVAL:-20s}
+    ports:
+      - "127.0.0.1:${MOCK_SOURCES_PORT:-8082}:8080"
     depends_on:
       otel-lgtm:
         condition: service_healthy

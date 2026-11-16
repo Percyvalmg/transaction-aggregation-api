@@ -1,0 +1,133 @@
+openapi: 3.0.3
+info:
+  title: POS source
+  version: 1.0.0
+  description: |
+    Point-of-sale sales of one merchant customer, as a bare JSON array paged through the `Link`
+    header.
+
+    - Sales are returned in arrival order: the order in which the source received them, which is
+      not necessarily the order of `timestamp`. Arrival order is append-only.
+    - `saleId` is unique across all customers of this source.
+    - `signedAmount` is a signed decimal string with two decimal places, in `currency`: positive is
+      money in (credit), negative is money out (debit). It is never zero.
+    - `timestamp` is ISO 8601 with the South African offset `+02:00`, for example
+      `2026-11-16T12:15:30+02:00`.
+    - Pagination: the first request has no `startingAfter`. When more sales follow, the response
+      has a `Link` header with `rel="next"` whose URL repeats the request with `startingAfter` set
+      to the `saleId` of the last sale returned. A response with no `rel="next"` link is the
+      current end; a client resumes later with `startingAfter` set to the last `saleId` it read.
+    - A customer id that is well formed but unknown to the source gets an empty array, not an error.
+servers:
+  - url: http://mock-sources:8080
+paths:
+  /pos/merchants/{merchantId}/sales:
+    get:
+      operationId: listPosSales
+      summary: A merchant's sales after a given sale, in arrival order.
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          description: The customer, as a lower-case UUID.
+          schema:
+            type: string
+            format: uuid
+        - name: startingAfter
+          in: query
+          required: false
+          description: The `saleId` after which to start. Absent for the first page.
+          schema:
+            type: string
+            minLength: 1
+        - name: pageLimit
+          in: query
+          required: false
+          description: Maximum sales returned.
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: The sales after `startingAfter`, possibly none.
+          headers:
+            Link:
+              description: >-
+                Present when more sales follow: `<url>; rel="next"`, where `url` carries
+                `startingAfter`.
+              schema:
+                type: string
+              example: '</pos/merchants/00000000-0000-4000-8000-000000000000/sales?startingAfter=POS-000042&pageLimit=20>; rel="next"'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PosSale'
+              example:
+                - saleId: POS-000042
+                  signedAmount: '349.90'
+                  currency: ZAR
+                  timestamp: '2026-11-16T12:15:30+02:00'
+                  terminalId: T-0007
+                  itemSummary: Card settlement batch
+        '400':
+          description: >-
+            A parameter is invalid, or `startingAfter` is not a sale of this merchant. The message
+            never repeats the value sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PosError'
+              example:
+                error: invalid_request
+                message: pageLimit must be an integer from 1 to 100
+components:
+  schemas:
+    PosSale:
+      type: object
+      additionalProperties: false
+      required:
+        - saleId
+        - signedAmount
+        - currency
+        - timestamp
+        - terminalId
+        - itemSummary
+      properties:
+        saleId:
+          type: string
+          minLength: 1
+          description: Unique across all customers of this source.
+        signedAmount:
+          type: string
+          pattern: '^-?(?=.*[1-9])[0-9]+\.[0-9]{2}$'
+          description: Signed decimal string; negative is a debit, positive a credit.
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          description: ISO 4217 code.
+        timestamp:
+          type: string
+          format: date-time
+          pattern: '\+02:00$'
+          description: ISO 8601 with the +02:00 offset.
+        terminalId:
+          type: string
+          description: The terminal that recorded the sale.
+        itemSummary:
+          type: string
+          description: Short description of what was sold or refunded.
+    PosError:
+      type: object
+      additionalProperties: false
+      required: [error, message]
+      properties:
+        error:
+          type: string
+          enum: [invalid_request]
+        message:
+          type: string

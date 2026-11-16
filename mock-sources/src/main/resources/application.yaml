@@ -42,3 +42,14 @@ logging:
   structured:
     format:
       console: ecs
+
+# The mock's own settings; each is overridden by its environment variable (TXAGG_MOCK_SEED,
+# TXAGG_MOCK_GENERATOR_ENABLED, TXAGG_MOCK_GENERATOR_INTERVAL), documented in .env.example.
+txagg:
+  mock:
+    # Seed of every generated record: the same seed gives the same records.
+    seed: 20261116
+    generator:
+      # Appends one record per demo customer and source each interval, without any request.
+      enabled: true
+      interval: 20s
