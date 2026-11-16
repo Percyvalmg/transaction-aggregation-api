@@ -1,0 +1,55 @@
+# Every ${txagg.*} placeholder is an environment variable (TXAGG_DB_HOST and so on),
+# documented in .env.example. There is no password default anywhere in this file.
+spring:
+  application:
+    name: categoriser-service
+  datasource:
+    # AD-2: the service connects as its own role with its own schema as the current schema.
+    url: jdbc:postgresql://${txagg.db.host}:${txagg.db.port:5432}/${txagg.db.name:txagg}?currentSchema=categoriser
+    username: categoriser
+    password: ${txagg.db.password}
+  flyway:
+    schemas: categoriser
+    default-schema: categoriser
+    create-schemas: false
+  kafka:
+    bootstrap-servers: ${txagg.kafka.bootstrap-servers}
+
+server:
+  port: 8080
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+      discovery:
+        enabled: false
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db,kafka
+  otlp:
+    metrics:
+      export:
+        url: ${txagg.otlp.endpoint:http://localhost:4318}/v1/metrics
+        step: ${txagg.otlp.metrics-step:30s}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${txagg.otlp.endpoint:http://localhost:4318}/v1/traces
+  tracing:
+    sampling:
+      probability: ${txagg.tracing.sampling-probability:1.0}
+
+logging:
+  structured:
+    format:
+      console: ecs

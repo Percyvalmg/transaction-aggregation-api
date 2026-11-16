@@ -1,0 +1,22 @@
+# The image build needs the reactor sources and the Maven wrapper, nothing else.
+.git
+.github
+.idea
+.vscode
+.claude
+.serena
+.DS_Store
+**/.DS_Store
+**/target
+**/src/test
+.env
+.env.*
+_bmad
+_bmad-output
+docs
+infra
+compose*.yaml
+Dockerfile
+.dockerignore
+.gitleaks.toml
+README.md
