@@ -52,7 +52,7 @@ final class IngestionDatabase {
     /**
      * Properties of a service context on this database. Kafka is not used by the store; the
      * bootstrap address only satisfies the placeholder, and the health client's connection
-     * warnings are silenced.
+     * warnings are silenced. The poll scheduler is off: a test drives ingestion itself.
      */
     Map<String, Object> properties() {
         return Map.of(
@@ -63,7 +63,19 @@ final class IngestionDatabase {
                 "txagg.kafka.bootstrap-servers", "localhost:9",
                 "management.otlp.metrics.export.enabled", false,
                 "management.tracing.export.otlp.enabled", false,
-                "logging.level.org.apache.kafka", "OFF");
+                "logging.level.org.apache.kafka", "OFF",
+                "txagg.ingestion.scheduler.enabled", false);
+    }
+
+    /**
+     * {@code properties} as command-line arguments, for a context started with
+     * {@code SpringApplicationBuilder}: unlike default properties, they win over
+     * {@code application.yaml}.
+     */
+    static String[] arguments(Map<String, Object> properties) {
+        return properties.entrySet().stream()
+                .map(entry -> "--" + entry.getKey() + "=" + entry.getValue())
+                .toArray(String[]::new);
     }
 
     /** Runs SQL as the superuser, outside the service's role; returns the first column of each row. */

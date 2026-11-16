@@ -24,6 +24,17 @@ txagg:
   ingestion:
     # How long a unit of work holds a cursor before another unit may claim it (TXAGG_INGESTION_CURSOR_LEASE).
     cursor-lease: 2m
+    # Time between the end of one poll round and the start of the next (TXAGG_INGESTION_POLL_INTERVAL).
+    poll-interval: 30s
+    scheduler:
+      # Poll rounds run on their own; tests switch them off (TXAGG_INGESTION_SCHEDULER_ENABLED).
+      enabled: true
+    card:
+      # The CARD source and the card adapter's own timeouts (TXAGG_INGESTION_CARD_BASE_URL,
+      # TXAGG_INGESTION_CARD_CONNECT_TIMEOUT, TXAGG_INGESTION_CARD_RESPONSE_TIMEOUT).
+      base-url: http://mock-sources:8080
+      connect-timeout: 2s
+      response-timeout: 5s
 
 server:
   port: 8080

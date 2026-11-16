@@ -34,6 +34,7 @@ public final class InMemoryIngestionStore implements IngestionStore {
     private boolean failNextStore;
     private boolean failNextClaim;
     private boolean failNextRelease;
+    private boolean failNextRegistryRead;
     private int releases;
 
     @Override
@@ -100,7 +101,20 @@ public final class InMemoryIngestionStore implements IngestionStore {
 
     @Override
     public synchronized List<UUID> registeredCustomers() {
+        if (failNextRegistryRead) {
+            failNextRegistryRead = false;
+            throw new IllegalStateException("store is down");
+        }
         return List.copyOf(registry);
+    }
+
+    public synchronized InMemoryIngestionStore register(UUID... customerIds) {
+        registry.addAll(List.of(customerIds));
+        return this;
+    }
+
+    public synchronized void failNextRegistryRead() {
+        failNextRegistryRead = true;
     }
 
     public synchronized Cursor cursor(Source source, UUID customerId) {

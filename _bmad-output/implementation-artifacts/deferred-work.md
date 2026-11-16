@@ -11,3 +11,6 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-3-source-records-are-stored-once-each-whatever-the-source.md`
   summary: No automated check that the packaged ingestion-service under compose registers the three fixture customers (demo seed found inside the Boot jar).
   evidence: Medium, unverified as a regression risk. MigrationsIT runs from exploded classes and SmokeIT checks only health; the Boot-jar scan was confirmed by a manual compose run on 2026-11-16. An e2e assertion on `ingestion.customer_registry` (or an ingestion e2e in Story 1.4/1.6) would settle it.
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-4-card-transactions-are-collected-on-a-schedule.md`
+  summary: A card cursor ahead of the source (mock-sources restarted and re-seeded, so fewer records than the stored cursor position) silently skips the next records until the source grows past it (medium, unverified).
+  evidence: `CardTransactionSource.fetchPage` returns an empty page when `content.size() <= position` and ignores `totalElements`. The card contract promises append-only arrival order, so only the in-memory mock breaks it on restart. Settle by restarting `mock-sources` under compose after a poll, emitting records, and checking whether they are stored; if not, give the mock persistent or restart-stable records, or detect `totalElements` below the cursor.

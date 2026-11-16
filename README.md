@@ -57,6 +57,11 @@ and a past time stands for a late arrival. A background generator appends one re
 customer every 20 seconds (`TXAGG_MOCK_GENERATOR_INTERVAL`), so new transactions appear without any
 request; `TXAGG_MOCK_GENERATOR_ENABLED=false` switches it off.
 
+`ingestion-service` collects card transactions on its own: every 30 seconds
+(`TXAGG_INGESTION_POLL_INTERVAL`) it reads the card source for every registered customer from that
+customer's cursor and stores only what is new. `TXAGG_INGESTION_SCHEDULER_ENABLED=false` switches
+polling off.
+
 ## Build and test
 
 For development, with JDK 25 (Temurin) and Docker. The order is the one CI uses.
@@ -64,9 +69,14 @@ For development, with JDK 25 (Temurin) and Docker. The order is the one CI uses.
 ```sh
 ./mvnw -B package                           # package and unit tests
 docker compose build                        # images
-./mvnw -B verify -DskipUnitTests=true       # integration tests (Testcontainers)
+./mvnw -B verify -DskipUnitTests=true       # integration and contract tests (Testcontainers)
 docker compose up --detach --wait           # start the stack
 ./mvnw -B -Pe2e -pl e2e-tests verify        # end-to-end tests against the running stack
 ```
+
+The images must be built before the integration step: integration and contract tests run on the
+compose images, and the card adapter's contract test (`CardSourceContractIT`) runs against the
+packaged `txagg/mock-sources:local` image, never a stub. Without it the test fails with
+"run `docker compose build mock-sources` first".
 
 The design is described in `docs/`: the brief, C4 diagrams and architecture decision records.

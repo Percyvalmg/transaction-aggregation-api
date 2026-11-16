@@ -71,11 +71,10 @@ jobs:
       - name: Images
         run: docker compose build
 
-      - name: Integration tests
+      # Contract tests are *IT classes too: the card adapter's runs against the mock-sources image
+      # built by the step above, never a stub.
+      - name: Integration and contract tests
         run: ./mvnw -B -ntp verify -DskipUnitTests=true
-
-      - name: Contract tests
-        run: echo "No contract tests yet; the card adapter's contract test arrives with Story 1.4."
 
       - name: API tests
         run: echo "No API tests yet; they arrive with Story 1.7."

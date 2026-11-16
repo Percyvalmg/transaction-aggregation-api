@@ -1,11 +1,16 @@
 package com.percyvalmasuku.txagg.ingestion.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.net.URI;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.bind.BindException;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
@@ -15,6 +20,24 @@ import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 
 class IngestionPropertiesTest {
+
+    /** The defaults of {@code application.yaml}. */
+    private static Map<String, Object> yaml() {
+        Map<String, Object> yaml = new HashMap<>();
+        yaml.put("txagg.ingestion.cursor-lease", "2m");
+        yaml.put("txagg.ingestion.poll-interval", "30s");
+        yaml.put("txagg.ingestion.scheduler.enabled", "true");
+        yaml.put("txagg.ingestion.card.base-url", "http://mock-sources:8080");
+        yaml.put("txagg.ingestion.card.connect-timeout", "2s");
+        yaml.put("txagg.ingestion.card.response-timeout", "5s");
+        return yaml;
+    }
+
+    private static Map<String, Object> yamlWith(String name, String value) {
+        Map<String, Object> yaml = yaml();
+        yaml.put(name, value);
+        return yaml;
+    }
 
     private static IngestionProperties bind(Map<String, Object> environment, Map<String, Object> yaml) {
         MutablePropertySources sources = new MutablePropertySources();
@@ -26,26 +49,65 @@ class IngestionPropertiesTest {
     }
 
     @Test
-    void environmentVariableDocumentedInEnvExampleOverridesTheDefault() {
+    void environmentVariablesDocumentedInEnvExampleOverrideTheDefaults() {
         IngestionProperties properties = bind(
-                Map.of("TXAGG_INGESTION_CURSOR_LEASE", "45s"),
-                Map.of("txagg.ingestion.cursor-lease", "2m"));
+                Map.of(
+                        "TXAGG_INGESTION_CURSOR_LEASE", "45s",
+                        "TXAGG_INGESTION_POLL_INTERVAL", "1s",
+                        "TXAGG_INGESTION_SCHEDULER_ENABLED", "false",
+                        "TXAGG_INGESTION_CARD_BASE_URL", "http://localhost:8082",
+                        "TXAGG_INGESTION_CARD_CONNECT_TIMEOUT", "300ms",
+                        "TXAGG_INGESTION_CARD_RESPONSE_TIMEOUT", "750ms"),
+                yaml());
 
         assertThat(properties.cursorLease()).isEqualTo(Duration.ofSeconds(45));
+        assertThat(properties.pollInterval()).isEqualTo(Duration.ofSeconds(1));
+        assertThat(properties.scheduler().enabled()).isFalse();
+        assertThat(properties.card().baseUrl()).isEqualTo(URI.create("http://localhost:8082"));
+        assertThat(properties.card().connectTimeout()).isEqualTo(Duration.ofMillis(300));
+        assertThat(properties.card().responseTimeout()).isEqualTo(Duration.ofMillis(750));
     }
 
     @Test
-    void defaultIsTwoMinutes() {
-        assertThat(bind(Map.of(), Map.of("txagg.ingestion.cursor-lease", "2m")).cursorLease())
-                .isEqualTo(Duration.ofMinutes(2));
+    void defaults() {
+        IngestionProperties properties = bind(Map.of(), yaml());
+
+        assertThat(properties.cursorLease()).isEqualTo(Duration.ofMinutes(2));
+        assertThat(properties.pollInterval()).isEqualTo(Duration.ofSeconds(30));
+        assertThat(properties.scheduler().enabled()).isTrue();
+        assertThat(properties.card().baseUrl()).isEqualTo(URI.create("http://mock-sources:8080"));
+        assertThat(properties.card().connectTimeout()).isEqualTo(Duration.ofSeconds(2));
+        assertThat(properties.card().responseTimeout()).isEqualTo(Duration.ofSeconds(5));
     }
 
     @Test
-    void zeroOrNegativeLeaseIsRefused() {
-        for (String lease : List.of("0s", "-1s")) {
-            org.assertj.core.api.Assertions.assertThatThrownBy(
-                            () -> bind(Map.of(), Map.of("txagg.ingestion.cursor-lease", lease)))
+    void schedulerIsOnWhenNotMentioned() {
+        Map<String, Object> yaml = yaml();
+        yaml.remove("txagg.ingestion.scheduler.enabled");
+
+        assertThat(bind(Map.of(), yaml).scheduler().enabled()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "txagg.ingestion.cursor-lease",
+        "txagg.ingestion.poll-interval",
+        "txagg.ingestion.card.connect-timeout",
+        "txagg.ingestion.card.response-timeout"
+    })
+    void zeroOrNegativeDurationIsRefused(String property) {
+        for (String value : List.of("0s", "-1s")) {
+            assertThatThrownBy(() -> bind(Map.of(), yamlWith(property, value)))
+                    .as("%s=%s", property, value)
                     .isInstanceOf(BindException.class);
         }
+    }
+
+    @Test
+    void missingCardBaseUrlIsRefused() {
+        Map<String, Object> yaml = yaml();
+        yaml.remove("txagg.ingestion.card.base-url");
+
+        assertThatThrownBy(() -> bind(Map.of(), yaml)).isInstanceOf(BindException.class);
     }
 }

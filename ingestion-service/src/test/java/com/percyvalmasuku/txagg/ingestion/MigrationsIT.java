@@ -28,8 +28,7 @@ class MigrationsIT {
         return new SpringApplicationBuilder(IngestionServiceApplication.class)
                 .web(WebApplicationType.NONE)
                 .profiles(profiles)
-                .properties(database.properties())
-                .run();
+                .run(IngestionDatabase.arguments(database.properties()));
     }
 
     @Test

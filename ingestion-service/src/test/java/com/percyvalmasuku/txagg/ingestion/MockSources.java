@@ -1,0 +1,103 @@
+package com.percyvalmasuku.txagg.ingestion;
+
+import com.github.dockerjava.api.exception.NotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import org.testcontainers.DockerClientFactory;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The packaged {@code mock-sources} image compose runs, never a stub, with its background generator
+ * off so each test knows exactly which records exist. The image comes from the preceding
+ * {@code docker compose build} step of the build order; it is not built inside Maven.
+ */
+final class MockSources implements AutoCloseable {
+
+    private static final HttpClient HTTP =
+            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+
+    private final GenericContainer<?> container;
+
+    private MockSources(String image) {
+        container = new GenericContainer<>(image)
+                .withEnv("TXAGG_MOCK_GENERATOR_ENABLED", "false")
+                .withEnv("JAVA_OPTS", "-XX:MaxRAMPercentage=70")
+                .withEnv("MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED", "false")
+                .withEnv("MANAGEMENT_TRACING_EXPORT_OTLP_ENABLED", "false")
+                .withExposedPorts(8080)
+                .waitingFor(Wait.forHttp("/actuator/health/readiness").forStatusCode(200)
+                        .withStartupTimeout(Duration.ofMinutes(2)));
+        container.start();
+    }
+
+    /** Starts the image named in {@code compose.yaml}; fails with the build step when it is missing. */
+    static MockSources start() {
+        String image = ComposeFile.image("mock-sources");
+        try {
+            DockerClientFactory.instance().client().inspectImageCmd(image).exec();
+        } catch (NotFoundException e) {
+            throw new IllegalStateException(
+                    "Image " + image + " not found: run `docker compose build mock-sources` first", e);
+        }
+        return new MockSources(image);
+    }
+
+    URI baseUrl() {
+        return URI.create("http://" + container.getHost() + ":" + container.getMappedPort(8080));
+    }
+
+    /** {@code POST /admin/emit}: appends {@code count} card records; returns their ids. */
+    List<String> emitCard(UUID customerId, int count) {
+        String body = "{\"source\":\"CARD\",\"customerId\":\"" + customerId + "\",\"count\":" + count + "}";
+        HttpRequest request = HttpRequest.newBuilder(baseUrl().resolve("/admin/emit"))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        try {
+            HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                throw new IllegalStateException("emit answered " + response.statusCode());
+            }
+            List<String> ids = new ArrayList<>();
+            JsonMapper.shared().readTree(response.body()).path("transactionIds")
+                    .forEach(id -> ids.add(id.asString()));
+            return ids;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The demo customers, from the one fixture in {@code contracts}. */
+    static List<UUID> demoCustomers() {
+        try (InputStream in = MockSources.class.getClassLoader().getResourceAsStream("fixtures/demo-customers.json")) {
+            List<UUID> ids = new ArrayList<>();
+            for (JsonNode customer : JsonMapper.shared().readTree(in).path("customers")) {
+                ids.add(UUID.fromString(customer.path("customerId").asString()));
+            }
+            return ids;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Override
+    public void close() {
+        container.stop();
+    }
+}
