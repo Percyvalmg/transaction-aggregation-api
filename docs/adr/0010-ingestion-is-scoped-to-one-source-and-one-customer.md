@@ -9,7 +9,7 @@ Ingestion runs on a schedule and on a customer's request. The on-demand sync mus
 
 ## Decision
 
-The unit of work is one fetch: one source, for one customer, from that pair's cursor. Cursors are stored per source and customer. The scheduler runs that unit for every customer; a sync runs it for the caller across the four sources. A unit locks its cursor row, and the cursor follows the source's arrival order and only moves forward.
+The unit of work is one fetch: one source, for one customer, from that pair's cursor. Cursors are stored per source and customer. The scheduler runs that unit for every customer; a sync runs it for the caller across the four sources. A unit claims its cursor row with a lease (`locked_until`) that outlives the per-page commits and expires after a crash, and the cursor follows the source's arrival order and only moves forward.
 
 ## Alternatives considered
 
