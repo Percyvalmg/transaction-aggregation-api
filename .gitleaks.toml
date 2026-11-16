@@ -1,0 +1,11 @@
+# Secret scanning: the default gitleaks rules, run by CI over the whole history.
+title = "transaction-aggregation-api"
+
+[extend]
+useDefault = true
+
+# Reserved for the Keycloak realm file of Story 1.7: its users are synthetic demo fixtures with
+# throwaway passwords. Nothing else is exempt.
+[[allowlists]]
+description = "Synthetic demo users of the Keycloak realm"
+paths = ['''^infra/keycloak/''']

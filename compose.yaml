@@ -1,0 +1,230 @@
+# The whole system on one machine:
+#
+#   cp .env.example .env && docker compose up
+#
+# Passwords come only from .env; a missing one stops compose with a message naming it.
+# Published ports bind to 127.0.0.1 only.
+# Memory limits add up to about 5.2 GB, for a Docker host with 8 GB.
+
+name: txagg
+
+x-jvm-service: &jvm-service
+  restart: unless-stopped
+  mem_limit: 384m
+  # server.shutdown=graceful waits up to 30 s for requests in flight; compose's default kill is 10 s.
+  stop_grace_period: 40s
+  healthcheck:
+    # Readiness, read with bash alone: the JRE image has neither curl nor wget.
+    test:
+      - CMD
+      - bash
+      - -c
+      - >-
+        exec 3<>/dev/tcp/127.0.0.1/8080
+        && printf 'GET /actuator/health/readiness HTTP/1.0\r\n\r\n' >&3
+        && head -n 1 <&3 | grep -q ' 200'
+    interval: 10s
+    timeout: 5s
+    retries: 6
+    start_period: 60s
+    start_interval: 3s
+
+x-jvm-environment: &jvm-environment
+  JAVA_OPTS: -XX:MaxRAMPercentage=70
+  SPRING_PROFILES_ACTIVE: demo
+  TXAGG_OTLP_ENDPOINT: http://otel-lgtm:4318
+
+x-backing-services: &backing-services
+  postgres:
+    condition: service_healthy
+  kafka:
+    condition: service_healthy
+  registry:
+    condition: service_healthy
+  otel-lgtm:
+    condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:18.7
+    restart: unless-stopped
+    mem_limit: 384m
+    environment:
+      POSTGRES_DB: txagg
+      POSTGRES_USER: txagg_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (cp .env.example .env)}
+      INGESTION_DB_PASSWORD: ${INGESTION_DB_PASSWORD:?Set INGESTION_DB_PASSWORD in .env (cp .env.example .env)}
+      CATEGORISER_DB_PASSWORD: ${CATEGORISER_DB_PASSWORD:?Set CATEGORISER_DB_PASSWORD in .env (cp .env.example .env)}
+      QUERY_DB_PASSWORD: ${QUERY_DB_PASSWORD:?Set QUERY_DB_PASSWORD in .env (cp .env.example .env)}
+    volumes:
+      # From PostgreSQL 18 the image keeps its data under /var/lib/postgresql/<major>.
+      - postgres-data:/var/lib/postgresql
+      - ./infra/postgres/01-roles-and-schemas.sh:/docker-entrypoint-initdb.d/01-roles-and-schemas.sh:ro
+    healthcheck:
+      # Over TCP: the temporary server that runs the init script listens on the socket only.
+      test: ["CMD-SHELL", "pg_isready --host 127.0.0.1 --username txagg_admin --dbname txagg"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+      start_interval: 2s
+
+  kafka:
+    image: apache/kafka:4.2.2
+    restart: unless-stopped
+    mem_limit: 768m
+    environment:
+      # KRaft, one node acting as broker and controller.
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      # Topics are declared by their sole producer (AD-15).
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+    healthcheck:
+      # Its own small heap: the probe JVM would otherwise inherit the broker's KAFKA_HEAP_OPTS.
+      test: ["CMD-SHELL", "KAFKA_HEAP_OPTS=-Xmx64m /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 6
+      start_period: 60s
+      start_interval: 3s
+
+  registry:
+    image: quay.io/apicurio/apicurio-registry:3.3.4
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      # The registry enforces nothing by default (AD-15). Health is on the management port, 9000.
+      APICURIO_RULES_GLOBAL_COMPATIBILITY: BACKWARD
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent --output /dev/null http://localhost:9000/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+      start_interval: 3s
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    restart: unless-stopped
+    mem_limit: 768m
+    # No realm yet; the realm import arrives with Story 1.7.
+    command: start-dev
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in .env (cp .env.example .env)}
+      KC_HEALTH_ENABLED: "true"
+      # Fixed to the address clients outside compose use, so issued tokens name it (AD-10).
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8180}
+      JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=70
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-8180}:8080"
+    healthcheck:
+      # The image has no curl; health is served on the management port.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000
+          && printf 'GET /health/ready HTTP/1.0\r\n\r\n' >&3
+          && head -n 1 <&3 | grep -q ' 200'
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 120s
+      start_interval: 3s
+
+  otel-lgtm:
+    image: grafana/otel-lgtm:0.41.0
+    restart: unless-stopped
+    mem_limit: 1280m
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "/otel-lgtm/docker/healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
+      start_interval: 3s
+
+  mock-sources:
+    <<: *jvm-service
+    image: txagg/mock-sources:local
+    build:
+      context: .
+      args:
+        MODULE: mock-sources
+    environment:
+      <<: *jvm-environment
+    depends_on:
+      otel-lgtm:
+        condition: service_healthy
+
+  ingestion-service:
+    <<: *jvm-service
+    image: txagg/ingestion-service:local
+    build:
+      context: .
+      args:
+        MODULE: ingestion-service
+    environment:
+      <<: *jvm-environment
+      TXAGG_DB_HOST: postgres
+      TXAGG_DB_NAME: txagg
+      TXAGG_DB_PASSWORD: ${INGESTION_DB_PASSWORD:?Set INGESTION_DB_PASSWORD in .env (cp .env.example .env)}
+      TXAGG_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    ports:
+      - "127.0.0.1:${INGESTION_SERVICE_PORT:-8081}:8080"
+    depends_on:
+      <<: *backing-services
+      mock-sources:
+        condition: service_healthy
+
+  categoriser-service:
+    <<: *jvm-service
+    image: txagg/categoriser-service:local
+    build:
+      context: .
+      args:
+        MODULE: categoriser-service
+    environment:
+      <<: *jvm-environment
+      TXAGG_DB_HOST: postgres
+      TXAGG_DB_NAME: txagg
+      TXAGG_DB_PASSWORD: ${CATEGORISER_DB_PASSWORD:?Set CATEGORISER_DB_PASSWORD in .env (cp .env.example .env)}
+      TXAGG_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      <<: *backing-services
+
+  query-api:
+    <<: *jvm-service
+    image: txagg/query-api:local
+    build:
+      context: .
+      args:
+        MODULE: query-api
+    environment:
+      <<: *jvm-environment
+      TXAGG_DB_HOST: postgres
+      TXAGG_DB_NAME: txagg
+      TXAGG_DB_PASSWORD: ${QUERY_DB_PASSWORD:?Set QUERY_DB_PASSWORD in .env (cp .env.example .env)}
+      TXAGG_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    ports:
+      - "127.0.0.1:${QUERY_API_PORT:-8080}:8080"
+    depends_on:
+      <<: *backing-services
+
+volumes:
+  postgres-data:
