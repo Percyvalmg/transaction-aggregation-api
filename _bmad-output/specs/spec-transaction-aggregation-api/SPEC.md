@@ -41,10 +41,10 @@ A mandate: the take-home assessment for Capitec Bank, Software Engineer III (Bac
   - **intent:** A customer can override the category of a single transaction of their own, including one awaiting categorisation, and the override wins over rule-based categorisation.
   - **success:** After an override, the transaction and every aggregate that includes it reflect the chosen category; neither re-categorisation nor a categorisation result arriving later reverts it; an override to a category outside the taxonomy is refused.
 - **CAP-8**
-  - **intent:** A customer can retrieve their transactions with filters, search and pagination.
-  - **success:** API tests show filtered, searched and paginated requests return exactly the matching transactions in a stable order.
+  - **intent:** A customer can retrieve their transactions with filters, search and pagination, fetch a single transaction by id, and read the taxonomy.
+  - **success:** API tests show filtered, searched and paginated requests return exactly the matching transactions in a stable order; the filters are date range, category, category group, source, direction, categorisation status and amount range; a transaction can be fetched by its id; the taxonomy endpoint returns every group and category with its code.
 - **CAP-9**
-  - **intent:** A customer can retrieve aggregates of their transactions: spend by category and category group, by period, by source, and cash flow.
+  - **intent:** A customer can retrieve aggregates of their transactions: spend by category and category group, by period (day, week or month), by source, and cash flow per period.
   - **success:** For a known seeded data set each aggregate endpoint returns the hand-computed totals; transfers are absent from spend totals; amounts awaiting categorisation appear as a separate figure and in no category or group total; cash flow counts every transaction; a transaction at 01:00 Johannesburg time counts toward that Johannesburg date; a transaction arriving late for a past day changes that day's totals on the next read.
 - **CAP-10**
   - **intent:** Only authenticated callers can use the API, and a customer can see only their own data.
@@ -67,7 +67,7 @@ A mandate: the take-home assessment for Capitec Bank, Software Engineer III (Bac
 - Stack is Java 25, Spring Boot 4.1, Maven. Versions, infrastructure, messaging settings and the AWS target are in `stack.md`.
 - Events are Avro with a schema registry; versioned JSON is the unused fallback.
 - Production Kafka settings: replication factor 3, min ISR 2, `acks=all`, idempotent producer.
-- Categorisation precedence: customer override on the transaction, then MCC mapping for card transactions or keyword rules for other sources, then "Uncategorised". The override is applied by the query API.
+- Categorisation precedence: customer override on the transaction, then MCC mapping for a transaction that carries a merchant category code or keyword rules for one that does not, then "Uncategorised". A code with no mapping is "Uncategorised"; it does not fall through to keywords. No rule branches on the source. The override is applied by the query API.
 - The taxonomy is fixed, two-level (group, category) and oriented to small-business bookkeeping; it is seeded as reference data with stable codes, not a Java enum. Transfers are excluded from spend totals.
 - The data model is customer-agnostic: no branching on customer type.
 - Money is `BigDecimal` plus ISO currency code, ZAR default; no floating point.
@@ -75,7 +75,7 @@ A mandate: the take-home assessment for Capitec Bank, Software Engineer III (Bac
 - Aggregates are served from daily rollups, adjusted with every change to a transaction, so late data changes past days. A rollup day is the Africa/Johannesburg business date (zone configurable), not the UTC day.
 - On-demand sync is asynchronous: `POST /syncs` returns `202` with `Location: /syncs/{id}`; `GET /syncs/{id}` reports overall and per-source status. It is scoped to the calling customer and reuses the scheduled-polling ingestion path.
 - At most one in-flight sync per customer. After a sync completes a per-customer cooldown applies (default 60 seconds, configurable); requests inside it get `429` with `Retry-After`.
-- Sync status "complete" means ingested and published, not necessarily categorised; the API docs say so.
+- Sync status "complete" means ingested and published, not necessarily categorised; the API docs say so. A sync's overall status is in progress, complete, partial (some sources done, some failed) or failed; the cooldown follows a complete or partial sync, not a failed one.
 - The public API is served by two services: ingestion serves `/syncs`, the query API serves transactions, aggregates and overrides. Both are OAuth2 resource servers accepting the same tokens; Keycloak runs in compose as the local identity provider.
 - Paths carry no version. The API version is the `API-Version` request header; a request without it gets version 1. Each endpoint has one live version in this build.
 - Errors are RFC 9457 problem details, including authentication and authorisation failures.
@@ -101,6 +101,7 @@ A mandate: the take-home assessment for Capitec Bank, Software Engineer III (Bac
 - Push-based ingestion from sources.
 - Customer-defined categories outside the fixed taxonomy.
 - Per-customer merchant rules; an override changes one transaction only.
+- Removing an override.
 - Corrections by a source to a transaction already ingested.
 - Running more than one instance of the ingestion service.
 - Retention jobs, erasure or export endpoints, and field-level encryption; named as production work.
@@ -120,3 +121,4 @@ A mandate: the take-home assessment for Capitec Bank, Software Engineer III (Bac
 ## Open questions
 
 - Three items remain in the spine's Open Questions table after the second spike, all about running under Docker Compose and the build order; each has a fallback and is settled by the first platform story.
+- The epic and story breakdown is `../../planning-artifacts/epics.md`. Decisions taken while writing it on 2026-11-16 are reflected above.

@@ -31,7 +31,7 @@ Signals are illustrative. The MCC map and keyword rule set are built during impl
 
 ## Rules
 
-- Precedence: customer override on the transaction, then MCC mapping (card) or keyword rules (other sources), then Uncategorised. The categoriser applies the rules; the query API applies the override.
+- Precedence: customer override on the transaction, then MCC mapping (a transaction with a merchant category code) or keyword rules (a transaction without one), then Uncategorised. A code with no mapping is Uncategorised. The categoriser applies the rules; the query API applies the override.
 - Uncategorised is a real category meaning that no rule matched. The categoriser never returns an empty category.
 - A transaction that has not yet been categorised has the status awaiting categorisation and no category. It is never shown as Uncategorised.
 - Transfers is the only category excluded from spend totals.
