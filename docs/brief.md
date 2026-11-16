@@ -80,15 +80,26 @@ mock sources ──► source adapters ──► normalise to canonical transact
 - Deployment to a cloud account. The design may show the AWS target and include IaC, but the
   submission must run locally.
 
-## Open questions for the spec
+## Open questions for the spec (resolved)
 
-1. Customer framing: individuals, small businesses and entrepreneurs, or both? (Capitec's unit
-   for this role serves entrepreneurs and small businesses.)
-2. Categorisation: fixed taxonomy, merchant-code (MCC) mapping, keyword rules, user overrides?
-3. Ingestion trigger: scheduled polling, on-demand sync per customer, push from sources, or a mix?
-4. Java version (21 LTS or 25 LTS), Spring Boot version, build tool.
-5. Kafka in compose: Apache Kafka (KRaft) or Redpanda; schema format (JSON Schema or Avro, with
-   or without a schema registry).
-6. API auth for the demo: OAuth2 resource server with a local identity provider, or signed test tokens.
-7. Currency and money handling, time zones, and how aggregates handle late-arriving data.
-8. How much of the AWS target to show as IaC (Terraform) versus describe only.
+All resolved on 2026-11-16. The spec is the authority:
+`_bmad-output/specs/spec-transaction-aggregation-api/SPEC.md`.
+
+1. Customer framing: **small businesses and entrepreneurs**; the data model is customer-agnostic.
+2. Categorisation: **fixed two-level taxonomy** oriented to small-business bookkeeping; MCC mapping
+   for cards, keyword rules for other sources; a customer override on a transaction wins; explicit
+   "uncategorised". Per-customer merchant rules are named in the design, not built.
+3. Ingestion trigger: **scheduled polling per source plus an asynchronous on-demand sync**
+   (`POST /syncs` returns 202 with a status resource; one in-flight sync per customer; cooldown).
+   No push from sources.
+4. **Java 25, Spring Boot 4.1, Maven.**
+5. **Apache Kafka (KRaft); Avro with a schema registry**, versioned JSON as fallback. Production:
+   replication factor 3, min ISR 2, `acks=all`, idempotent producer.
+6. **OAuth2 resource server with Keycloak** in compose.
+7. **`BigDecimal` plus ISO currency, ZAR default; UTC storage, Africa/Johannesburg display.**
+   Aggregates come from daily rollups keyed on the Johannesburg business date and recomputed when
+   late data arrives.
+8. AWS target (MSK, RDS, ECS) **described only**; Terraform is a stretch item.
+
+Also settled while writing the spec: transfers are excluded from spend totals; no personal data
+in logs or traces; no full card numbers; the docs carry a data-protection section (POPIA).
