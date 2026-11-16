@@ -225,6 +225,7 @@ Topics are declared by their sole producer and dead-letter topics by their consu
 | ArchUnit | 1.5.1 |
 | Testcontainers | 2.0.5 |
 | OpenTelemetry (`spring-boot-starter-opentelemetry`) | Boot-managed |
+| OTLP backend image (`grafana/otel-lgtm`) | 0.41.0 |
 
 ## Structural Seed
 
@@ -366,10 +367,10 @@ SPIKE-02 closed the questions SPIKE-01 left. These remain for the first platform
 | Source corrections to a past transaction | AD-3 makes canonical transactions immutable; a correction model is production work. |
 | Fraud or rules engine | Non-goal. It is the next consumer of `txagg.transaction.categorised.v1`. |
 | Per-customer merchant rules | Non-goal. Slot reserved in AD-7. |
-| Overall sync status when sources end differently | Only ingestion builds it; decide in the sync epic. |
-| Persistence library per service (JPA or JDBC) | No cross-service effect under AD-2. |
-| Search technique for transaction search | Internal to query-api. |
-| Topic partition counts and retention | Deployment tuning. Keys, producers and owners are fixed by AD-5 and AD-15. |
-| OTLP backend image for compose | Any OTLP receiver works; services only export OTLP (AD-14). |
+| Overall sync status when sources end differently | Decided 2026-11-16 in `epics.md`, Epic 6: in progress, complete, partial or failed. |
+| Persistence library per service (JPA or JDBC) | Decided 2026-11-16 in `epics.md`: Spring `JdbcClient` in every service. |
+| Search technique for transaction search | Decided 2026-11-16 in `epics.md`, Epic 5: `ILIKE` scoped to the customer; a trigram index is the production path. |
+| Topic partition counts and retention | Partitions decided 2026-11-16 in `epics.md`: 3 by default, configurable. Retention remains deployment tuning. |
+| OTLP backend image for compose | Decided 2026-11-16 in `epics.md`: `grafana/otel-lgtm` 0.41.0. |
 | Versioned JSON events | Fallback only if Avro with the registry proves unworkable; SPIKE-01 showed it works. |
 | Terraform, retention jobs, erasure and export endpoints, field-level encryption | Non-goals of the spec; named as production work in the docs. |

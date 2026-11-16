@@ -20,6 +20,8 @@ Prescribed technology for SPEC-transaction-aggregation-api. Versions were verifi
 | Identity provider (local) | Keycloak, in compose | 26.8.2 |
 | API description | springdoc-openapi | 3.2.0 |
 | Observability | OpenTelemetry (Spring Boot starter) | Boot-managed |
+| Observability backend (local) | `grafana/otel-lgtm`, in compose | 0.41.0 |
+| Data access | Spring `JdbcClient`; no JPA | Boot-managed |
 | Architecture tests | ArchUnit | 1.5.1 |
 | Integration tests | Testcontainers | 2.0.5 |
 | CI | GitHub Actions: build, test, image build | |
