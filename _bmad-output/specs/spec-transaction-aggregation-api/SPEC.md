@@ -77,7 +77,8 @@ A mandate: the take-home assessment for Capitec Bank, Software Engineer III (Bac
 - At most one in-flight sync per customer. After a sync completes a per-customer cooldown applies (default 60 seconds, configurable); requests inside it get `429` with `Retry-After`.
 - Sync status "complete" means ingested and published, not necessarily categorised; the API docs say so.
 - The public API is served by two services: ingestion serves `/syncs`, the query API serves transactions, aggregates and overrides. Both are OAuth2 resource servers accepting the same tokens; Keycloak runs in compose as the local identity provider.
-- Paths carry no version. The API version is the `API-Version` request header; a request without it gets version 1.
+- Paths carry no version. The API version is the `API-Version` request header; a request without it gets version 1. Each endpoint has one live version in this build.
+- Errors are RFC 9457 problem details, including authentication and authorisation failures.
 - No secrets in the repository.
 - No personal data in logs or traces: transaction and customer ids only.
 - No full card numbers anywhere in the system; masked or tokenised references only. All data is synthetic.
@@ -118,4 +119,4 @@ A mandate: the take-home assessment for Capitec Bank, Software Engineer III (Bac
 
 ## Open questions
 
-- The five items in the spine's Open Questions table were not covered by the technical spike; each has a fallback and is settled by the first platform story.
+- Three items remain in the spine's Open Questions table after the second spike, all about running under Docker Compose and the build order; each has a fallback and is settled by the first platform story.

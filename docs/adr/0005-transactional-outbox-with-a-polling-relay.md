@@ -11,7 +11,7 @@ A stored transaction and its published event must not drift apart. Writing to th
 
 `ingestion-service` writes each event to an `outbox` table in the same database transaction as the transaction row. A relay inside the service locks a batch with `FOR UPDATE SKIP LOCKED`, publishes it, waits for every acknowledgement, then marks the rows published; any failure rolls back and the rows stay pending. `ingestion-service` runs one relay instance. Delivery is at-least-once, so consumers are idempotent ([ADR 0006](0006-deduplication-event-key-and-idempotent-consumers.md)).
 
-Tested: a spike on 2026-11-16 showed ingestion continuing with the broker paused, the failed publish rolling back, and the rows publishing once the broker returned.
+Tested: spikes on 2026-11-16 showed one trace continuing from ingest through the outbox to the consumer, and ingestion continuing with the broker paused, the failed publish rolling back, and the rows publishing once the broker returned.
 
 ## Alternatives considered
 

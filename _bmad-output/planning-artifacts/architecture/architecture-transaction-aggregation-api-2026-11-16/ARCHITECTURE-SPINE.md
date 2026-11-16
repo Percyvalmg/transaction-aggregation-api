@@ -16,6 +16,7 @@ sources:
   - ../../../specs/spec-transaction-aggregation-api/architecture-diagrams.md
 companions:
   - SPIKE-01-stack-validation.md
+  - SPIKE-02-open-questions.md
 ---
 
 # Architecture Spine — Transaction Aggregation API
@@ -63,7 +64,7 @@ An arrow means "may depend on". Anything not drawn is forbidden.
 
 - **Binds:** CAP-3, CAP-5, CAP-6, CAP-7, CAP-9
 - **Prevents:** two services writing one table; a service reading another's tables instead of its events.
-- **Rule:** One PostgreSQL instance, one schema and one database role per service (`ingestion`, `categoriser`, `query`). A role has privileges on its own schema only. No cross-schema SQL, foreign key or view. Each service runs its own Flyway migrations against its own schema. Ownership:
+- **Rule:** One PostgreSQL instance, one schema and one database role per service (`ingestion`, `categoriser`, `query`). Each role owns its schema and has no privilege on any other schema or on `public`. No cross-schema SQL, foreign key or view. Each service connects as its role with its schema as the current schema, and runs its own Flyway migrations there, with its own history table. Ownership:
 
 | Schema | Owns |
 | --- | --- |
@@ -95,7 +96,7 @@ An arrow means "may depend on". Anything not drawn is forbidden.
 | `txagg.transaction.categorised.v1` | categoriser-service | `txagg.query` |
 | `<topic>.<group>.dlt` | the consuming service | none in this build |
 
-The record key is the customer id as a lower-case UUID string. Values are Avro specific records generated from `contracts`, registered as `<topic>-value` with `BACKWARD` compatibility. Every service imports the Kafka client properties file from `contracts` (serialisers, registry serde settings, `acks=all`, idempotence, `auto.offset.reset=earliest`) and overrides none of its keys. A breaking change means a new `.vN` topic. An additive change adds an optional field with a default, and consumers are deployed before producers.
+The record key is the customer id as a lower-case UUID string. Values are Avro specific records generated from `contracts`, registered as `<topic>-value` under a global `BACKWARD` rule. The schema id travels in the record value, not in headers. Every service imports the Kafka client properties file from `contracts` (serialisers, registry serde settings, `acks=all`, idempotence, `auto.offset.reset=earliest`) and overrides none of its keys. A breaking change means a new `.vN` topic. An additive change adds an optional field with a default, and consumers are deployed before producers.
 
 Both events embed one shared record, `CanonicalTransaction`: `transactionId`, `customerId`, `source`, `sourceTxnId`, `amount`, `currency`, `direction`, `transactedAt` (when the transaction happened at the source), `description`, `mcc` (nullable, card only), `maskedCardRef` (nullable, last four digits only, as `****1234`). The categoriser copies it unmodified. Each event also has `eventId` (unique per emitted event) and `occurredAt` (when the producing service created the event). The categorised event adds `categoryCode`, `strategyId` and `rulesetVersion`. Events carry category codes, never names. No schema, event or rule carries a customer type or segment.
 
@@ -142,7 +143,7 @@ Group totals come from joining rollups to the taxonomy. There is no currency con
 
 - **Binds:** CAP-4, CAP-7, CAP-8, CAP-9, CAP-10
 - **Prevents:** two public services validating tokens differently; a caller-supplied customer id being trusted; a token that works against one service and not the other.
-- **Rule:** `ingestion-service` and `query-api` are both OAuth2 resource servers validating JWTs from the Keycloak realm `txagg`, with audience `txagg-api`. Both use the same Spring Boot resource-server property keys, check issuer, signature and audience, fetch signing keys from Keycloak's in-network address, and expect the issuer that a client outside compose sees. The customer id comes only from the `customer_id` claim, a UUID set by a realm mapper, never from path, query or body. Every customer-facing query and command is filtered by that id. A resource belonging to another customer is answered with `404`. Realm users are synthetic demo fixtures; no real credential or key is committed.
+- **Rule:** `ingestion-service` and `query-api` are both OAuth2 resource servers validating JWTs from the Keycloak realm `txagg`, with audience `txagg-api`. Both set the same three Spring Boot properties: `jwk-set-uri` (Keycloak's in-network address, for keys), `issuer-uri` (the issuer as a client outside compose sees it, compared as a string and never called) and `audiences`. Keycloak's hostname is fixed to that outside address. The customer id comes only from the `customer_id` claim, a UUID set by a realm mapper from a user attribute, never from path, query or body. Every customer-facing query and command is filtered by that id. A resource belonging to another customer is answered with `404`. Realm users are synthetic demo fixtures; no real credential or key is committed.
 
 ### AD-11 — Sync belongs to ingestion
 
@@ -168,7 +169,7 @@ Group totals come from joining rollups to the taxonomy. There is no currency con
 
 - **Binds:** CAP-11
 - **Prevents:** a trace that breaks at the outbox; personal data in logs or traces.
-- **Rule:** All services export OpenTelemetry traces and metrics over OTLP. The trace context is saved on the outbox row when it is written and restored as Kafka headers by the relay; consumers continue that trace. Logs are structured JSON. Logs, span attributes and metric tags may carry only `transactionId`, `customerId`, `syncId`, `source`, `eventId` and category codes; never descriptions, names, account numbers or card references. Each service exposes liveness and readiness through Actuator, with readiness reflecting its database and Kafka; Kafka readiness is a health indicator each service supplies, since Boot provides none. Ingestion publishes per-source outcome metrics tagged by `source`.
+- **Rule:** All services export OpenTelemetry traces and metrics over OTLP. The W3C `traceparent` of the ingest span is saved in a column on the outbox row when it is written and set as the `traceparent` record header by the relay; listeners run with observation enabled and continue that trace. Logs are structured JSON. Logs, span attributes and metric tags may carry only `transactionId`, `customerId`, `syncId`, `source`, `eventId` and category codes; never descriptions, names, account numbers or card references. Each service exposes liveness and readiness through Actuator, with readiness reflecting its database and Kafka; Kafka readiness is a health indicator each service supplies, since Boot provides none. Ingestion publishes per-source outcome metrics tagged by `source`.
 
 ### AD-15 — Shared bootstrap has one owner
 
@@ -180,8 +181,8 @@ Group totals come from joining rollups to the taxonomy. There is no currency con
 | --- | --- |
 | Reactor `pom.xml`, root `Dockerfile`, `compose.yaml`, `.env.example`, CI workflow | repository root |
 | Database roles and schemas | one init script under `infra/postgres`, used by compose and by every integration test |
-| Keycloak realm (`txagg`, audience, `customer_id` mapper, demo users) | one realm file under `infra/keycloak` |
-| Registry compatibility rule (`BACKWARD`, global) | registry container configuration in `compose.yaml`; the registry enforces nothing by default |
+| Keycloak realm (`txagg`, audience mapper, `customer_id` attribute mapper, user profile that keeps the attribute, demo users) | one realm file under `infra/keycloak` |
+| Registry compatibility rule (`BACKWARD`, global) | `APICURIO_RULES_GLOBAL_COMPATIBILITY` on the registry container, in `compose.yaml` and in integration tests; the registry enforces nothing by default |
 | Cross-service tests | `e2e-tests` module, run against the compose stack |
 
 Topics are declared by their sole producer and dead-letter topics by their consumer; broker auto-creation is off. Demo customer ids exist once, in the fixture in `contracts`; the realm users, the ingestion customer registry seed and the mock data all use exactly those ids, and an `e2e-tests` check fails when they differ. The mock data is categorisable by the seeded rules: the same suite asserts that demo transactions land in several categories.
@@ -195,7 +196,7 @@ Topics are declared by their sole producer and dead-letter topics by their consu
 | Money | Positive magnitude plus `direction` (`CREDIT` in, `DEBIT` out, relative to the customer) plus ISO 4217 `currency`, default `ZAR`. `numeric(19,4)` in PostgreSQL, Avro `decimal(19,4)`, a decimal string in JSON. `BigDecimal` in Java; no floating point. |
 | Time | `timestamptz` in UTC in storage and `timestamp-millis` in Avro. API responses use ISO 8601 with the business-zone offset. Code takes the time from an injected `Clock`. |
 | Card data | No full card number in any payload, table, event, log or response. The only card field is `maskedCardRef`. |
-| API | Paths carry no version. Version is the `API-Version` request header, resolved by Spring Framework's built-in API versioning and set in both public services with `spring.mvc.apiversion.use.header=API-Version` and `spring.mvc.apiversion.default=1`; absent means `1`. Errors are RFC 9457 `application/problem+json`. Lists use keyset pagination (`cursor`, `limit`), ordered by `transactedAt` then `id`, both descending. |
+| API | Paths carry no version. Version is the `API-Version` request header, resolved by Spring Framework's built-in API versioning and set in both public services with `spring.mvc.apiversion.use.header=API-Version` and `spring.mvc.apiversion.default=1`; absent means `1`. Each endpoint has one live version in this build. Errors are RFC 9457 `application/problem+json`, including `401` and `403`, for which each public service supplies the same authentication entry point and access-denied handler. Lists use keyset pagination (`cursor`, `limit`), ordered by `transactedAt` then `id`, both descending. |
 | Mutation | State changes go through an `application` use case in one local transaction. No distributed transactions. |
 | Config | Environment variables bound to `txagg.*` properties. No secrets in the repository; `.env.example` documents the variables. |
 | Avro | Every service and test JVM sets `org.apache.avro.SERIALIZABLE_PACKAGES` to the Avro namespace. |
@@ -344,18 +345,13 @@ transaction-aggregation-api/
 
 ## Open Questions
 
-To be settled by the first platform epic, before other units build on them. SPIKE-01 did not cover these.
+SPIKE-02 closed the questions SPIKE-01 left. These remain for the first platform epic.
 
 | Question | Fallback if it fails |
 | --- | --- |
-| Does the pinned pair, PostgreSQL 18.7 and Kafka 4.2.2, behave as the spiked pair (17 and 4.1.0) did? | Pin the spiked versions. |
-| Do both resource servers accept a token issued to a client outside compose while fetching keys in-network? | Fix Keycloak's hostname so both addresses give one issuer. |
-| Does the trace survive the outbox hop as one trace? | Link spans by `eventId`. |
-| Does the registry reject an incompatible schema once the global `BACKWARD` rule is configured, and where does the serde put the schema id? | Check compatibility in a `contracts` build test. |
-| Do Flyway migrations run per schema under three restricted roles on PostgreSQL 18.7? | Run migrations with a migration role per schema, created by the init script. |
-| Do the Resilience4j bulkhead and retry annotations work as the circuit-breaker annotation did in the spike? | Apply them programmatically inside the adapter. |
-| Do security and API-version errors come back as RFC 9457 bodies? | Map them in one shared error handler per public service. |
-| Does springdoc render header-versioned endpoints correctly? | Hand-maintain the committed OpenAPI files. |
+| Does `docker compose up` behave as the Testcontainers runs did: PostgreSQL 18 volume path, start-up order, and a token from the host accepted by services inside the network? | Adjust compose only; AD-10 and AD-15 stay as written. |
+| Do ingestion's contract tests run against the packaged `mock-sources` image within the build order? | Build the image in a preceding step of the same Maven run. |
+| Does the relay's own span link to the ingest trace in the OTLP backend? | Link spans by `eventId`. |
 
 ## Deferred
 

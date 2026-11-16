@@ -11,7 +11,7 @@ Each source adapter must be isolated from the others with a circuit breaker, a b
 
 Use Resilience4j 2.4.0 through its Spring Boot 4 starter. Each source has its own named circuit breaker and bulkhead, configured in application properties, and its own HTTP client with connect and response timeouts. Resilience4j annotations appear only on outbound adapter classes. Retries apply only to the idempotent page fetch. A Resilience4j time limiter is not used: it needs an asynchronous port, and the client timeouts already bound each call.
 
-Tested: a spike on 2026-11-16 showed one adapter's breaker opening and its bulkhead filling while another adapter stayed healthy.
+Tested: spikes on 2026-11-16 showed one adapter's breaker opening and its bulkhead filling while another adapter stayed healthy, and the circuit breaker, bulkhead and retry annotations all working on Spring Boot 4.1.2.
 
 ## Alternatives considered
 
@@ -23,4 +23,4 @@ Tested: a spike on 2026-11-16 showed one adapter's breaker opening and its bulkh
 ## Consequences
 
 - Breaker and bulkhead metrics reach Micrometer without extra code.
-- Cost: one more library. The spike ran the circuit breaker by annotation and the bulkhead in code, so the bulkhead and retry annotations are still to be verified.
+- Cost: one more library, and the annotations work through a proxy, so they apply only to calls made from another bean.

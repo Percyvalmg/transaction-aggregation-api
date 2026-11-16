@@ -11,6 +11,8 @@ The API will change, and two public services must evolve the same way. Stored li
 
 Paths carry no version. A client states the version in the `API-Version` request header; a request without it gets version 1. Both public services use Spring Framework's built-in API versioning with the same two properties: `spring.mvc.apiversion.use.header=API-Version` and `spring.mvc.apiversion.default=1`.
 
+Tested: a spike on 2026-11-16 showed a request without the header resolving to version 1, `API-Version: 2` reaching the version 2 handler, and an unsupported version returning 400 as a problem-details body.
+
 ## Alternatives considered
 
 | Alternative | Assessment |
@@ -24,3 +26,4 @@ Paths carry no version. A client states the version in the `API-Version` request
 - Paths match the specification and remain stable.
 - An endpoint can change version without moving the others.
 - Cost: the version is less visible than in a URL, so the README and OpenAPI description state the header.
+- Cost: springdoc describes one operation per path and method, so each endpoint has one live version in this build.
