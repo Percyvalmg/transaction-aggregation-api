@@ -191,7 +191,7 @@ class OutboxRelayIT {
         try (ConfigurableApplicationContext context = start(false)) {
             OpenTelemetry openTelemetry = context.getBean(OpenTelemetry.class);
             Span span = openTelemetry.getTracer("outbox-relay-it").spanBuilder("ingest").startSpan();
-            try (Scope _ = span.makeCurrent()) {
+            try (var _ = span.makeCurrent()) {
                 storePage(context, 3);
             } finally {
                 span.end();
@@ -340,7 +340,7 @@ class OutboxRelayIT {
         }
         assertThat(pending()).as("stopped before the relay ran").isEqualTo(4);
 
-        try (ConfigurableApplicationContext _ = start(true)) {
+        try (var _ = start(true)) {
             // No manual call: the scheduled relay publishes.
             await().atMost(PATIENCE).untilAsserted(() -> assertThat(pending()).isZero());
         }
@@ -369,7 +369,7 @@ class OutboxRelayIT {
             storePage(context, 3);
             List<String> eventIds = outbox().stream().map(OutboxRow::eventId).toList();
 
-            try (FailingOutboxMark _ = FailingOutboxMark.on(DATABASE)) {
+            try (var _ = FailingOutboxMark.on(DATABASE)) {
                 assertThatThrownBy(relay::publishBatch).isInstanceOf(RuntimeException.class);
             }
             assertThat(pending()).as("rows stay pending").isEqualTo(3);

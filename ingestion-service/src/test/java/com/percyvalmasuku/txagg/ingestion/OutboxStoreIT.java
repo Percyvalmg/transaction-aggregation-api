@@ -123,7 +123,7 @@ class OutboxStoreIT extends SharedDatabaseContext {
         FetchSourceForCustomer unit = new FetchSourceForCustomer(store, List.of(card), new MutableClock(NOW), LEASE);
 
         UnitOutcome outcome;
-        try (FailingInsert _ = FailingInsert.on(DATABASE, "CARD-1")) {
+        try (var _ = FailingInsert.on(DATABASE, "CARD-1")) {
             outcome = unit.run(Source.CARD, customer);
         }
 
@@ -147,7 +147,7 @@ class OutboxStoreIT extends SharedDatabaseContext {
         UUID holder = claim();
         Span span = openTelemetry.getTracer("outbox-store-it").spanBuilder("ingest").startSpan();
         SpanContext context = span.getSpanContext();
-        try (Scope _ = span.makeCurrent()) {
+        try (var _ = span.makeCurrent()) {
             storePage(holder, Optional.empty(), "1:0", "C-1", "C-2");
         } finally {
             span.end();
