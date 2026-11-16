@@ -25,13 +25,15 @@ Fixed, two-level taxonomy for SPEC-transaction-aggregation-api, oriented to smal
 | Statutory | Tax & levies | SARS, VAT, PAYE, UIF |
 | Movements | Transfers | Own-account transfers |
 | Movements | Cash withdrawals & deposits | ATM, cash voucher |
-| — | Uncategorised | No rule matched |
+| Uncategorised | Uncategorised | No rule matched |
 
 Signals are illustrative. The MCC map and keyword rule set are built during implementation.
 
 ## Rules
 
-- Precedence: customer override on the transaction, then MCC mapping (card) or keyword rules (other sources), then Uncategorised.
-- Uncategorised is a real category, never null.
-- Transfers are excluded from spend totals.
-- Aggregates roll up by category and by group.
+- Precedence: customer override on the transaction, then MCC mapping (card) or keyword rules (other sources), then Uncategorised. The categoriser applies the rules; the query API applies the override.
+- Uncategorised is a real category meaning that no rule matched. The categoriser never returns an empty category.
+- A transaction that has not yet been categorised has the status awaiting categorisation and no category. It is never shown as Uncategorised.
+- Transfers is the only category excluded from spend totals.
+- Aggregates roll up by category and by group. Amounts awaiting categorisation are reported as a separate figure, in no category or group total.
+- An override must name a category in this taxonomy.

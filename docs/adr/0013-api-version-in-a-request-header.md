@@ -1,0 +1,26 @@
+# 0013. API version in a request header
+
+- Status: accepted
+- Date: 2026-11-16
+
+## Context
+
+The API will change, and two public services must evolve the same way. Stored links, such as the `Location` returned by `POST /syncs`, should stay valid.
+
+## Decision
+
+Paths carry no version. A client states the version in the `API-Version` request header; a request without it gets version 1. Both public services use Spring Framework's built-in API versioning with the same two properties: `spring.mvc.apiversion.use.header=API-Version` and `spring.mvc.apiversion.default=1`.
+
+## Alternatives considered
+
+| Alternative | Assessment |
+|---|---|
+| Version in the path, such as `/api/v1` | Visible and easy to route. Rejected because one resource gets several addresses, the whole API is versioned at once, and stored links break when the version changes. |
+| Version in the media type | Closest to REST conventions. Rejected because it is awkward for clients and for OpenAPI tooling. |
+| No versioning yet | Nothing to build. Rejected because the two services could later choose different mechanisms. |
+
+## Consequences
+
+- Paths match the specification and remain stable.
+- An endpoint can change version without moving the others.
+- Cost: the version is less visible than in a URL, so the README and OpenAPI description state the header.
