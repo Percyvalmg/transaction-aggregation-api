@@ -6,7 +6,9 @@ import com.percyvalmasuku.txagg.ingestion.application.IngestionStore;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -22,7 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 class MigrationsIT {
 
     private static final List<String> TABLES =
-            List.of("canonical_transaction", "customer_registry", "flyway_schema_history", "source_cursor");
+            List.of("canonical_transaction", "customer_registry", "flyway_schema_history", "outbox", "source_cursor");
 
     private static ConfigurableApplicationContext start(IngestionDatabase database, String... profiles) {
         return new SpringApplicationBuilder(IngestionServiceApplication.class)
@@ -32,14 +34,14 @@ class MigrationsIT {
     }
 
     @Test
-    void withoutTheDemoProfileTheThreeTablesExistAndTheRegistryIsEmpty() throws Exception {
+    void withoutTheDemoProfileTheStoreTablesExistAndTheRegistryIsEmpty() throws Exception {
         IngestionDatabase database = IngestionDatabase.fresh();
         try (ConfigurableApplicationContext context = start(database)) {
             assertThat(database.asAdmin(
                             "select tablename from pg_tables where schemaname = 'ingestion' order by 1"))
                     .containsExactlyElementsOf(TABLES);
             assertThat(database.asAdmin("select count(*) from pg_tables where tablename in "
-                            + "('canonical_transaction', 'customer_registry', 'source_cursor')"
+                            + "('canonical_transaction', 'customer_registry', 'outbox', 'source_cursor')"
                             + " and schemaname <> 'ingestion'"))
                     .containsExactly("0");
             assertThat(context.getBean(IngestionStore.class).registeredCustomers()).isEmpty();
@@ -92,6 +94,71 @@ class MigrationsIT {
                             "transacted_at:NO:timestamp with time zone",
                             "mcc:YES:character",
                             "masked_card_ref:YES:text");
+        }
+    }
+
+    @Test
+    void outboxHoldsTheEventIdentityAndNoPayload() throws Exception {
+        IngestionDatabase database = IngestionDatabase.fresh();
+        try (var _ = start(database)) {
+            assertThat(database.asAdmin("""
+                            select column_name || ':' || is_nullable || ':' || data_type
+                              from information_schema.columns
+                             where table_schema = 'ingestion' and table_name = 'outbox'
+                             order by ordinal_position"""))
+                    .containsExactly(
+                            "id:NO:bigint",
+                            "event_id:NO:uuid",
+                            "transaction_id:NO:uuid",
+                            "occurred_at:NO:timestamp with time zone",
+                            "traceparent:YES:text",
+                            "published_at:YES:timestamp with time zone");
+            assertThat(database.asAdmin("""
+                            select pg_get_constraintdef(c.oid) from pg_constraint c
+                              join pg_class t on t.oid = c.conrelid
+                              join pg_namespace n on n.oid = t.relnamespace
+                             where n.nspname = 'ingestion' and t.relname = 'outbox'
+                               and c.contype in ('p', 'u', 'f', 'c')
+                             order by c.contype, c.conname"""))
+                    .containsExactly(
+                            "CHECK ((traceparent ~ '^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$'::text))",
+                            "FOREIGN KEY (transaction_id) REFERENCES ingestion.canonical_transaction(id)",
+                            "PRIMARY KEY (id)",
+                            "UNIQUE (event_id)",
+                            "UNIQUE (transaction_id)");
+            assertThat(database.asAdmin(
+                            "select indexdef from pg_indexes where schemaname = 'ingestion' and indexname = 'outbox_pending_ix'"))
+                    .singleElement().asString().endsWith("(id) WHERE (published_at IS NULL)");
+            assertThat(database.asAdmin("select version from ingestion.flyway_schema_history"
+                            + " where version is not null order by installed_rank"))
+                    .containsExactly("1", "2");
+        }
+    }
+
+    @Test
+    void transactionsStoredBeforeTheOutboxGetOnePendingRowEach() throws Exception {
+        IngestionDatabase database = IngestionDatabase.fresh();
+        Map<String, Object> beforeOutbox = new HashMap<>(database.properties());
+        beforeOutbox.put("spring.flyway.target", "1");
+        try (var _ = new SpringApplicationBuilder(IngestionServiceApplication.class)
+                .web(WebApplicationType.NONE)
+                .run(IngestionDatabase.arguments(beforeOutbox))) {
+            // A Story 1.4 database: the store without the outbox.
+        }
+        String id = UUID.randomUUID().toString();
+        database.asAdmin("""
+                insert into ingestion.canonical_transaction (
+                    id, source, source_txn_id, customer_id, amount, currency, direction,
+                    transacted_at, description, ingested_at)
+                values ('%s', 'CARD', 'C-1', '%s', 12.34, 'ZAR', 'DEBIT',
+                    '2026-11-15T22:30:00Z', 'Synthetic purchase', '2026-11-16T10:00:00Z')"""
+                .formatted(id, UUID.randomUUID()));
+
+        try (var _ = start(database)) {
+            assertThat(database.asAdmin("select transaction_id || ':' || (published_at is null) || ':'"
+                            + " || (traceparent is null) || ':' || (occurred_at = '2026-11-16T10:00:00Z')"
+                            + " from ingestion.outbox"))
+                    .containsExactly(id + ":true:true:true");
         }
     }
 

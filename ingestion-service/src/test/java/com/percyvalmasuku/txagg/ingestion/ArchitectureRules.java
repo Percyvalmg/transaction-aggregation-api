@@ -127,6 +127,39 @@ final class ArchitectureRules {
     }
 
     /**
+     * Only the outbox relay produces to Kafka (AD-4): no class outside {@code adapter.out.messaging}
+     * sends through a Kafka template or producer, creates a producer, or constructs a
+     * {@code KafkaProducer}. Wiring a template in {@code config} is not producing.
+     */
+    static ArchRule onlyMessagingProduces(String root) {
+        return noClasses()
+                .that().resideInAPackage(root + "..")
+                .and().resideOutsideOfPackage(root + ".adapter.out.messaging..")
+                .should().accessTargetWhere(producesToKafka())
+                .as("no class outside adapter.out.messaging produces to Kafka")
+                .allowEmptyShould(true);
+    }
+
+    private static DescribedPredicate<JavaAccess<?>> producesToKafka() {
+        return DescribedPredicate.describe("produces to Kafka", access -> {
+            if (!(access.getTarget() instanceof AccessTarget.CodeUnitAccessTarget target)) {
+                return false;
+            }
+            JavaClass owner = target.getOwner();
+            String name = target.getName();
+            if (name.equals("<init>")) {
+                return owner.isAssignableTo("org.apache.kafka.clients.producer.KafkaProducer");
+            }
+            boolean sends = (owner.isAssignableTo("org.springframework.kafka.core.KafkaOperations")
+                            || owner.isAssignableTo("org.apache.kafka.clients.producer.Producer"))
+                    && (name.startsWith("send") || name.startsWith("execute"));
+            boolean creates = owner.isAssignableTo("org.springframework.kafka.core.ProducerFactory")
+                    && name.startsWith("create");
+            return sends || creates;
+        });
+    }
+
+    /**
      * Matches calls and method or constructor references alike, so {@code Instant::now} is caught
      * as {@code Instant.now()} is. {@code System.nanoTime} measures elapsed time and is allowed.
      */

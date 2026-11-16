@@ -1,6 +1,9 @@
 # Every ${txagg.*} placeholder is an environment variable (TXAGG_DB_HOST and so on),
 # documented in .env.example. There is no password default anywhere in this file.
 spring:
+  config:
+    # The Kafka client settings shared by every service (AD-5); none of its keys is set here.
+    import: classpath:txagg-kafka.properties
   application:
     name: query-api
   datasource:

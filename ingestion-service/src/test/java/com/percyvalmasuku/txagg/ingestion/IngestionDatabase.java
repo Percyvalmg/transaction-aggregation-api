@@ -51,20 +51,24 @@ final class IngestionDatabase {
 
     /**
      * Properties of a service context on this database. Kafka is not used by the store; the
-     * bootstrap address only satisfies the placeholder, and the health client's connection
-     * warnings are silenced. The poll scheduler is off: a test drives ingestion itself.
+     * bootstrap and registry addresses only satisfy their placeholders, the topic is not declared,
+     * and the health client's connection warnings are silenced. The poll scheduler and the outbox
+     * relay are off: a test drives ingestion and publishing itself.
      */
     Map<String, Object> properties() {
-        return Map.of(
-                "txagg.db.host", container.getHost(),
-                "txagg.db.port", container.getMappedPort(5432),
-                "txagg.db.name", container.getDatabaseName(),
-                "txagg.db.password", ownPassword,
-                "txagg.kafka.bootstrap-servers", "localhost:9",
-                "management.otlp.metrics.export.enabled", false,
-                "management.tracing.export.otlp.enabled", false,
-                "logging.level.org.apache.kafka", "OFF",
-                "txagg.ingestion.scheduler.enabled", false);
+        return Map.ofEntries(
+                Map.entry("txagg.db.host", container.getHost()),
+                Map.entry("txagg.db.port", container.getMappedPort(5432)),
+                Map.entry("txagg.db.name", container.getDatabaseName()),
+                Map.entry("txagg.db.password", ownPassword),
+                Map.entry("txagg.kafka.bootstrap-servers", "localhost:9"),
+                Map.entry("txagg.registry.url", "http://localhost:9"),
+                Map.entry("spring.kafka.admin.auto-create", false),
+                Map.entry("management.otlp.metrics.export.enabled", false),
+                Map.entry("management.tracing.export.otlp.enabled", false),
+                Map.entry("logging.level.org.apache.kafka", "OFF"),
+                Map.entry("txagg.ingestion.scheduler.enabled", false),
+                Map.entry("txagg.outbox.relay.enabled", false));
     }
 
     /**

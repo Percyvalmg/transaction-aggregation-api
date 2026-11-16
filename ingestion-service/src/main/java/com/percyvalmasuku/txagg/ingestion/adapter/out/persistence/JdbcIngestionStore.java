@@ -11,21 +11,36 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** The ingestion store on PostgreSQL, with {@link JdbcClient} (AD-2, AD-3). */
+/**
+ * The ingestion store on PostgreSQL, with {@link JdbcClient} (AD-2, AD-3). Each newly inserted
+ * transaction gets its outbox row in the same statement, so in the page's transaction (AD-4).
+ */
 @Repository
 public class JdbcIngestionStore implements IngestionStore {
 
     private final JdbcClient jdbc;
     private final TransactionTemplate transaction;
+    private final Supplier<String> traceparent;
 
+    /** Outbox rows carry the {@code traceparent} of the span current when the page is stored. */
+    @Autowired
     public JdbcIngestionStore(JdbcClient jdbc, PlatformTransactionManager transactionManager) {
+        this(jdbc, transactionManager, Traceparent::current);
+    }
+
+    /** @param traceparent the W3C trace context stored on each outbox row; may supply null */
+    public JdbcIngestionStore(
+            JdbcClient jdbc, PlatformTransactionManager transactionManager, Supplier<String> traceparent) {
         this.jdbc = jdbc;
         this.transaction = new TransactionTemplate(transactionManager);
+        this.traceparent = traceparent;
     }
 
     @Override
@@ -66,10 +81,11 @@ public class JdbcIngestionStore implements IngestionStore {
             List<CanonicalTransaction> transactions,
             Instant ingestedAt,
             Instant lockedUntil) {
+        String trace = traceparent.get();
         Integer inserted = transaction.execute(status -> {
             int count = 0;
             for (CanonicalTransaction row : transactions) {
-                count += insert(row, ingestedAt);
+                count += insert(row, ingestedAt, trace);
             }
             int advanced = jdbc.sql("""
                             update source_cursor
@@ -95,17 +111,30 @@ public class JdbcIngestionStore implements IngestionStore {
         return inserted == null ? 0 : inserted;
     }
 
-    private int insert(CanonicalTransaction row, Instant ingestedAt) {
+    /**
+     * Inserts the transaction unless stored, and its outbox row only when it was inserted: a
+     * duplicate returns no id, so the second insert selects no row.
+     *
+     * @return 1 when the transaction was inserted, 0 when it was already stored
+     */
+    private int insert(CanonicalTransaction row, Instant ingestedAt, String trace) {
         return jdbc.sql("""
-                        insert into canonical_transaction (
-                            id, source, source_txn_id, customer_id, amount, currency, direction,
-                            transacted_at, description, mcc, masked_card_ref, ingested_at)
-                        values (
-                            :id, :source, :sourceTxnId, :customerId, :amount, :currency, :direction,
-                            :transactedAt, :description, :mcc, :maskedCardRef, :ingestedAt)
-                        on conflict (source, source_txn_id) do nothing
+                        with inserted as (
+                            insert into canonical_transaction (
+                                id, source, source_txn_id, customer_id, amount, currency, direction,
+                                transacted_at, description, mcc, masked_card_ref, ingested_at)
+                            values (
+                                :id, :source, :sourceTxnId, :customerId, :amount, :currency, :direction,
+                                :transactedAt, :description, :mcc, :maskedCardRef, :ingestedAt)
+                            on conflict (source, source_txn_id) do nothing
+                            returning id
+                        )
+                        insert into outbox (event_id, transaction_id, occurred_at, traceparent)
+                        select :eventId, inserted.id, :ingestedAt, :traceparent from inserted
                         """)
                 .param("id", UUID.randomUUID())
+                .param("eventId", UUID.randomUUID())
+                .param("traceparent", trace, Types.VARCHAR)
                 .param("source", row.source().name())
                 .param("sourceTxnId", row.sourceTxnId())
                 .param("customerId", row.customerId())

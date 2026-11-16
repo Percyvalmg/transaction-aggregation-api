@@ -19,8 +19,10 @@ public interface IngestionStore {
     Optional<ClaimedCursor> claim(Source source, UUID customerId, UUID leaseHolder, Instant now, Instant lockedUntil);
 
     /**
-     * In one local transaction: inserts the transactions that are not stored yet, moves the cursor
+     * In one local transaction: inserts the transactions that are not stored yet, each with one
+     * outbox row from which its {@code TransactionIngested} event is published, moves the cursor
      * from {@code expectedCursor} to {@code nextCursor} and extends the lease to {@code lockedUntil}.
+     * A transaction already stored gets no outbox row.
      *
      * @return how many transactions were inserted; the rest were already stored
      * @throws LeaseLostException when the cursor is no longer {@code expectedCursor} or the lease is
