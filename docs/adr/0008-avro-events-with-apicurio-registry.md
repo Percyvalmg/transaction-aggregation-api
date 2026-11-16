@@ -11,7 +11,7 @@ Events are the only contract between the services, so their schema must be expli
 
 Events are Avro `SpecificRecord` classes generated from schemas in the `contracts` module, serialised with the Apicurio serializer and registered in Apicurio Registry 3.3.4 with a global `BACKWARD` compatibility rule. Money uses Avro's decimal logical type. A breaking change means a new versioned topic.
 
-Tested: a spike on 2026-11-16 showed a `BigDecimal` amount surviving the round trip through the registry on Spring Boot 4.1.2.
+Tested: spikes on 2026-11-16 showed the registry refusing an incompatible schema once the rule was set, and a `BigDecimal` amount surviving the round trip through the registry on Spring Boot 4.1.2.
 
 ## Alternatives considered
 

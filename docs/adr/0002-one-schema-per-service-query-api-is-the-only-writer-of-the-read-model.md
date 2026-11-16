@@ -11,6 +11,8 @@ Three services use one PostgreSQL instance. Without a rule, the categoriser and 
 
 Each service has its own schema and database role and cannot read another's. The categoriser publishes its result as a second event, `transaction.categorised`, and `query-api` alone writes the read model, the rollups and the overrides. A transaction whose category a customer has overridden ignores later categorised events.
 
+Tested: a spike on 2026-11-16 showed two roles each migrating their own schema with Flyway on PostgreSQL 18.7, and neither able to read the other's tables.
+
 ## Alternatives considered
 
 | Alternative | Assessment |
