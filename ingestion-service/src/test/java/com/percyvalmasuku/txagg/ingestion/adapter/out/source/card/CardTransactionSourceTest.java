@@ -41,7 +41,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** The card adapter against a local HTTP server serving canned, failing and slow responses. */
 class CardTransactionSourceTest {
 
-    private static final UUID CUSTOMER = UUID.fromString("2540e6ad-271b-41a3-8772-171d45777b1f");
+    private static final UUID CUSTOMER = UUID.randomUUID();
     private static final Duration RESPONSE_TIMEOUT = Duration.ofMillis(500);
 
     /** What the server answers to one request. */
@@ -77,14 +77,15 @@ class CardTransactionSourceTest {
             requests.add(query);
             Response response = responder.answer(query);
             try {
-                Thread.sleep(response.delay());
+                // A slow source is the behaviour under test: the server really waits.
+                Thread.sleep(response.delay()); // NOSONAR java:S2925
                 byte[] body = response.body().getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().add("Content-Type", "application/json");
                 exchange.sendResponseHeaders(response.status(), body.length == 0 ? -1 : body.length);
                 try (OutputStream out = exchange.getResponseBody()) {
                     out.write(body);
                 }
-            } catch (InterruptedException | IOException e) {
+            } catch (InterruptedException | IOException _) {
                 // The client gave up; nothing to answer.
             } finally {
                 exchange.close();
@@ -93,7 +94,7 @@ class CardTransactionSourceTest {
         // Where a redirect would lead: a valid page, which the adapter must never fetch.
         server.createContext("/elsewhere", exchange -> {
             redirected.add(query(exchange.getRequestURI()));
-            byte[] body = ("{\"content\":[" + record("REDIRECTED") + "]}").getBytes(StandardCharsets.UTF_8);
+            byte[] body = ("{\"content\":[" + cardRecord("REDIRECTED") + "]}").getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, body.length);
             try (OutputStream out = exchange.getResponseBody()) {
@@ -139,18 +140,18 @@ class CardTransactionSourceTest {
         return query;
     }
 
-    private static String record(String id) {
-        return record(id, "45999", "\"ZAR\"", "\"PURCHASE\"");
+    private static String cardRecord(String id) {
+        return cardRecord(id, "45999", "\"ZAR\"", "\"PURCHASE\"");
     }
 
-    private static String record(String id, String amountMinor, String currency, String type) {
+    private static String cardRecord(String id, String amountMinor, String currency, String type) {
         return "{\"transactionId\":\"" + id + "\",\"amountMinor\":" + amountMinor + ",\"currency\":" + currency
                 + ",\"type\":" + type + ",\"transactedAt\":\"2026-11-16T08:15:30Z\","
                 + "\"merchantName\":\"Paws Vet Clinic\",\"mcc\":\"0742\",\"maskedCard\":\"XXXX-XXXX-XXXX-4821\"}";
     }
 
     private void addRecords(int from, int count) {
-        IntStream.range(from, from + count).forEach(i -> records.add(record("CRD-" + i)));
+        IntStream.range(from, from + count).forEach(i -> records.add(cardRecord("CRD-" + i)));
     }
 
     private static List<String> ids(SourcePage page) {
@@ -168,7 +169,7 @@ class CardTransactionSourceTest {
 
     @Test
     void mapsEachFieldOfACardRecord() {
-        records.add(record("CRD-00000001"));
+        records.add(cardRecord("CRD-00000001"));
 
         CanonicalCandidate candidate = source.fetchPage(CUSTOMER, Optional.empty()).candidates().getFirst();
 
@@ -186,8 +187,8 @@ class CardTransactionSourceTest {
 
     @Test
     void refundIsACreditAndAnyOtherTypeHasNoDirection() {
-        records.add(record("R", "100", "\"ZAR\"", "\"REFUND\""));
-        records.add(record("O", "100", "\"ZAR\"", "\"CHARGEBACK\""));
+        records.add(cardRecord("R", "100", "\"ZAR\"", "\"REFUND\""));
+        records.add(cardRecord("O", "100", "\"ZAR\"", "\"CHARGEBACK\""));
 
         List<CanonicalCandidate> candidates = source.fetchPage(CUSTOMER, Optional.empty()).candidates();
 
@@ -198,10 +199,10 @@ class CardTransactionSourceTest {
 
     @Test
     void minorUnitsFollowTheCurrencysFractionDigits() {
-        records.add(record("ZAR", "5", "\"ZAR\"", "\"PURCHASE\""));
-        records.add(record("JPY", "1500", "\"JPY\"", "\"PURCHASE\""));
-        records.add(record("BHD", "12345", "\"BHD\"", "\"PURCHASE\""));
-        records.add(record("UNKNOWN", "12345", "\"QQQ\"", "\"PURCHASE\""));
+        records.add(cardRecord("ZAR", "5", "\"ZAR\"", "\"PURCHASE\""));
+        records.add(cardRecord("JPY", "1500", "\"JPY\"", "\"PURCHASE\""));
+        records.add(cardRecord("BHD", "12345", "\"BHD\"", "\"PURCHASE\""));
+        records.add(cardRecord("UNKNOWN", "12345", "\"QQQ\"", "\"PURCHASE\""));
 
         List<CanonicalCandidate> candidates = source.fetchPage(CUSTOMER, Optional.empty()).candidates();
 
@@ -213,18 +214,18 @@ class CardTransactionSourceTest {
 
     @Test
     void badRecordsBecomeRejectedCandidatesAndNeverFailThePage() {
-        records.add(record("GOOD-1"));
-        records.add(record("TEXT-AMOUNT", "\"x\"", "\"ZAR\"", "\"PURCHASE\""));
-        records.add(record("DECIMAL-AMOUNT", "459.99", "\"ZAR\"", "\"PURCHASE\""));
+        records.add(cardRecord("GOOD-1"));
+        records.add(cardRecord("TEXT-AMOUNT", "\"x\"", "\"ZAR\"", "\"PURCHASE\""));
+        records.add(cardRecord("DECIMAL-AMOUNT", "459.99", "\"ZAR\"", "\"PURCHASE\""));
         records.add("{\"transactionId\":\"NO-TYPE\",\"amountMinor\":100,\"currency\":\"ZAR\","
                 + "\"transactedAt\":\"2026-11-16T08:15:30Z\",\"merchantName\":\"Shop\",\"mcc\":\"5411\","
                 + "\"maskedCard\":\"XXXX-XXXX-XXXX-1234\"}");
         records.add("{\"transactionId\":42,\"amountMinor\":100,\"currency\":\"ZAR\",\"type\":\"PURCHASE\","
                 + "\"transactedAt\":\"2026-11-16T08:15:30Z\",\"merchantName\":\"Shop\"}");
-        records.add(record("NUMERIC-MCC").replace("\"mcc\":\"0742\"", "\"mcc\":742"));
-        records.add(record("FULL-CARD").replace("XXXX-XXXX-XXXX-4821", "4111111111111111"));
+        records.add(cardRecord("NUMERIC-MCC").replace("\"mcc\":\"0742\"", "\"mcc\":742"));
+        records.add(cardRecord("FULL-CARD").replace("XXXX-XXXX-XXXX-4821", "4111111111111111"));
         records.add("\"not an object\"");
-        records.add(record("GOOD-2"));
+        records.add(cardRecord("GOOD-2"));
 
         SourcePage page = source.fetchPage(CUSTOMER, Optional.empty());
 
@@ -304,7 +305,8 @@ class CardTransactionSourceTest {
     @ParameterizedTest
     @ValueSource(strings = {"", "0", "abc", "1:", ":1", "-1:0", "0:-1", "0:100", "1:2:3", "9999999999:0", " 0:1"})
     void unreadableCursorFailsTheFetchWithoutARequest(String cursor) {
-        assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.of(cursor)))
+        Optional<String> unreadable = Optional.of(cursor);
+        assertThatThrownBy(() -> source.fetchPage(CUSTOMER, unreadable))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(requests).isEmpty();
     }
@@ -345,7 +347,7 @@ class CardTransactionSourceTest {
     @Test
     void moreRecordsThanThePageSizeFailTheFetch() {
         String content = IntStream.range(0, CardTransactionSource.PAGE_SIZE + 1)
-                .mapToObj(i -> record("CRD-" + i))
+                .mapToObj(i -> cardRecord("CRD-" + i))
                 .collect(Collectors.joining(","));
         responder = query -> Response.ok("{\"content\":[" + content + "]}");
 
@@ -355,7 +357,7 @@ class CardTransactionSourceTest {
 
     @Test
     void slowResponseFailsWithinTheResponseTimeout() {
-        records.add(record("CRD-1"));
+        records.add(cardRecord("CRD-1"));
         Responder serve = responder;
         responder = query -> new Response(200, serve.answer(query).body(), Duration.ofSeconds(5));
 
@@ -380,13 +382,18 @@ class CardTransactionSourceTest {
 
     @Test
     void settingsRefuseAQueryOrANonPositiveTimeout() {
-        assertThatThrownBy(() -> new CardSourceSettings(URI.create("http://h?x=1"), Duration.ofSeconds(1), Duration.ofSeconds(1)))
+        URI withQuery = URI.create("http://h?x=1");
+        URI withoutScheme = URI.create("mock-sources:8080");
+        URI valid = URI.create("http://h");
+        Duration second = Duration.ofSeconds(1);
+        Duration negative = Duration.ofSeconds(-1);
+        assertThatThrownBy(() -> new CardSourceSettings(withQuery, second, second))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new CardSourceSettings(URI.create("mock-sources:8080"), Duration.ofSeconds(1), Duration.ofSeconds(1)))
+        assertThatThrownBy(() -> new CardSourceSettings(withoutScheme, second, second))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new CardSourceSettings(URI.create("http://h"), Duration.ZERO, Duration.ofSeconds(1)))
+        assertThatThrownBy(() -> new CardSourceSettings(valid, Duration.ZERO, second))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new CardSourceSettings(URI.create("http://h"), Duration.ofSeconds(1), Duration.ofSeconds(-1)))
+        assertThatThrownBy(() -> new CardSourceSettings(valid, second, negative))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }

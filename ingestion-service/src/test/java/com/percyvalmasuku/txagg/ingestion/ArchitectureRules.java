@@ -127,16 +127,19 @@ final class ArchitectureRules {
     }
 
     /**
-     * Only the outbox relay produces to Kafka (AD-4): no class outside {@code adapter.out.messaging}
-     * sends through a Kafka template or producer, creates a producer, or constructs a
-     * {@code KafkaProducer}. Wiring a template in {@code config} is not producing.
+     * Only the outbox relay produces to Kafka (AD-4): no class but
+     * {@code adapter.out.messaging.KafkaOutboxRelay} (and its nested classes) sends through a Kafka
+     * template or producer, creates a producer, or constructs a {@code KafkaProducer}. Wiring a
+     * template in {@code config} is not producing.
      */
-    static ArchRule onlyMessagingProduces(String root) {
+    static ArchRule onlyTheRelayProduces(String root) {
+        String relay = root + ".adapter.out.messaging.KafkaOutboxRelay";
         return noClasses()
                 .that().resideInAPackage(root + "..")
-                .and().resideOutsideOfPackage(root + ".adapter.out.messaging..")
+                .and(DescribedPredicate.describe("are not the outbox relay", (JavaClass javaClass) ->
+                        !javaClass.getName().equals(relay) && !javaClass.getName().startsWith(relay + "$")))
                 .should().accessTargetWhere(producesToKafka())
-                .as("no class outside adapter.out.messaging produces to Kafka")
+                .as("no class but the outbox relay produces to Kafka")
                 .allowEmptyShould(true);
     }
 

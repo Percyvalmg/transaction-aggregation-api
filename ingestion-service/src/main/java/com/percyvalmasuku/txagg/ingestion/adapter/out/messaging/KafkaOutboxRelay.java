@@ -20,6 +20,9 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.InvalidRecordException;
+import org.apache.kafka.common.errors.RecordBatchTooLargeException;
+import org.apache.kafka.common.errors.RecordTooLargeException;
 import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,6 +39,11 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Any failure rolls the transaction back and the rows stay pending; events already acknowledged
  * are sent again with the next batch (at-least-once).
  *
+ * <p>A failure that belongs to one row, not to the broker or the registry, counts as an attempt of
+ * that row: it cannot be built into an event, or the broker refuses the record itself (too large,
+ * invalid). At {@code maxAttempts} the row is parked ({@code failed_at} set) and later batches skip
+ * it, so it cannot stall the rows behind it. Outages count nothing.
+ *
  * <p>Log lines carry no field of a transaction: only counts and failure types (NFR5).
  */
 public class KafkaOutboxRelay implements OutboxRelay {
@@ -44,16 +52,27 @@ public class KafkaOutboxRelay implements OutboxRelay {
 
     private static final Logger log = LoggerFactory.getLogger(KafkaOutboxRelay.class);
 
+    /** Counts one failed attempt of a pending row; parks it at {@code :maxAttempts}. */
+    private static final String COUNT_ATTEMPT = """
+            update outbox
+               set attempts = attempts + 1,
+                   failed_at = case when attempts + 1 >= :maxAttempts then :now end
+             where id = :id and published_at is null and failed_at is null
+            returning failed_at is not null
+            """;
+
     private final JdbcClient jdbc;
     private final TransactionTemplate transaction;
     private final KafkaOperations<String, TransactionIngested> kafka;
     private final Clock clock;
     private final int batchSize;
     private final Duration sendTimeout;
+    private final int maxAttempts;
 
     /**
      * @param batchSize most rows one batch publishes
      * @param sendTimeout longest wait for the acknowledgements of one batch
+     * @param maxAttempts row-specific failures after which a row is parked
      */
     public KafkaOutboxRelay(
             JdbcClient jdbc,
@@ -61,9 +80,13 @@ public class KafkaOutboxRelay implements OutboxRelay {
             KafkaOperations<String, TransactionIngested> kafka,
             Clock clock,
             int batchSize,
-            Duration sendTimeout) {
+            Duration sendTimeout,
+            int maxAttempts) {
         if (batchSize < 1) {
             throw new IllegalArgumentException("batchSize must be positive");
+        }
+        if (maxAttempts < 1) {
+            throw new IllegalArgumentException("maxAttempts must be positive");
         }
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
         this.transaction = new TransactionTemplate(transactionManager);
@@ -71,37 +94,73 @@ public class KafkaOutboxRelay implements OutboxRelay {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.batchSize = batchSize;
         this.sendTimeout = Objects.requireNonNull(sendTimeout, "sendTimeout");
+        this.maxAttempts = maxAttempts;
     }
 
     @Override
     public int publishBatch() {
-        Integer published = transaction.execute(status -> {
-            List<OutboxRow> batch = lockBatch();
-            if (batch.isEmpty()) {
-                return 0;
-            }
-            long deadline = System.nanoTime() + sendTimeout.toNanos();
-            List<CompletableFuture<?>> acknowledgements = new ArrayList<>(batch.size());
-            for (OutboxRow row : batch) {
-                // A send can block up to max.block.ms for metadata: never start one past the deadline,
-                // nor after an earlier send has already failed.
-                if (System.nanoTime() - deadline >= 0) {
-                    throw new OutboxPublishException("acknowledgements not received within " + sendTimeout, null);
-                }
-                if (acknowledgements.stream().anyMatch(CompletableFuture::isCompletedExceptionally)) {
-                    throw new OutboxPublishException("a send was not acknowledged", null);
-                }
-                acknowledgements.add(kafka.send(producerRecord(row)));
-            }
-            awaitAll(acknowledgements, deadline);
-            markPublished(batch);
-            return batch.size();
-        });
-        int count = published == null ? 0 : published;
+        Integer published;
+        try {
+            published = transaction.execute(status -> publish(lockBatch()));
+        } catch (RowFailedException e) {
+            // The batch has rolled back; the attempt is counted in a transaction of its own.
+            countAttempt(e.rowId);
+            throw e;
+        }
+        int count = Objects.requireNonNullElse(published, 0);
         if (count > 0) {
             log.atDebug().log("Outbox relay published {} events", count);
         }
         return count;
+    }
+
+    private int publish(List<OutboxRow> batch) {
+        if (batch.isEmpty()) {
+            return 0;
+        }
+        long deadline = System.nanoTime() + sendTimeout.toNanos();
+        List<Send> sends = new ArrayList<>(batch.size());
+        for (OutboxRow row : batch) {
+            // A send can block up to max.block.ms for metadata: never start one past the deadline,
+            // nor after an earlier send has already failed.
+            if (System.nanoTime() - deadline >= 0) {
+                throw new OutboxPublishException("acknowledgements not received within " + sendTimeout, null);
+            }
+            throwIfAnySendFailed(sends);
+            sends.add(send(row));
+        }
+        awaitAll(sends, deadline);
+        markPublished(batch);
+        return batch.size();
+    }
+
+    private record Send(OutboxRow row, CompletableFuture<?> acknowledgement) {}
+
+    /** Sends one row; a row that cannot be built or whose record the broker refuses fails as that row's. */
+    private Send send(OutboxRow row) {
+        ProducerRecord<String, TransactionIngested> producerRecord;
+        try {
+            producerRecord = producerRecord(row);
+        } catch (RuntimeException e) {
+            throw new RowFailedException(row.id(), "an outbox row could not be built into an event", e);
+        }
+        try {
+            return new Send(row, kafka.send(producerRecord));
+        } catch (RuntimeException e) {
+            if (refusesTheRecord(e)) {
+                throw new RowFailedException(row.id(), "the broker refused an outbox row's record", e);
+            }
+            throw e;
+        }
+    }
+
+    /** Throws the failure of the first send already known to have failed, if any. */
+    private static void throwIfAnySendFailed(List<Send> sends) {
+        for (Send send : sends) {
+            if (send.acknowledgement().isCompletedExceptionally()) {
+                throw failure(send);
+            }
+        }
     }
 
     private List<OutboxRow> lockBatch() {
@@ -112,7 +171,7 @@ public class KafkaOutboxRelay implements OutboxRelay {
                                t.mcc, t.masked_card_ref
                           from outbox o
                           join canonical_transaction t on t.id = o.transaction_id
-                         where o.published_at is null
+                         where o.published_at is null and o.failed_at is null
                          order by o.id
                          limit :batchSize
                            for update of o skip locked
@@ -159,10 +218,11 @@ public class KafkaOutboxRelay implements OutboxRelay {
     }
 
     /** Waits until every send is acknowledged; throws, so the batch rolls back, on the first failure or at the deadline. */
-    private void awaitAll(List<CompletableFuture<?>> acknowledgements, long deadline) {
-        CompletableFuture<Void> all = CompletableFuture.allOf(acknowledgements.toArray(CompletableFuture[]::new));
+    private void awaitAll(List<Send> sends, long deadline) {
+        CompletableFuture<Void> all = CompletableFuture.allOf(
+                sends.stream().map(Send::acknowledgement).toArray(CompletableFuture[]::new));
         // Fail as soon as one send fails rather than waiting for the others.
-        acknowledgements.forEach(ack -> ack.whenComplete((result, failure) -> {
+        sends.forEach(send -> send.acknowledgement().whenComplete((result, failure) -> {
             if (failure != null) {
                 all.completeExceptionally(failure);
             }
@@ -173,9 +233,66 @@ public class KafkaOutboxRelay implements OutboxRelay {
             Thread.currentThread().interrupt();
             throw new OutboxPublishException("interrupted while waiting for acknowledgements", e);
         } catch (ExecutionException e) {
+            // Report the failed send of a row when one is known, so a row-specific failure is counted.
+            throwIfAnySendFailed(sends);
             throw new OutboxPublishException("a send was not acknowledged", e.getCause());
         } catch (TimeoutException e) {
             throw new OutboxPublishException("acknowledgements not received within " + sendTimeout, e);
+        }
+    }
+
+    /** The exception for a failed send: row-specific when the broker refused that record itself. */
+    private static OutboxPublishException failure(Send send) {
+        Throwable cause = send.acknowledgement().exceptionNow();
+        if (refusesTheRecord(cause)) {
+            return new RowFailedException(send.row().id(), "the broker refused an outbox row's record", cause);
+        }
+        return new OutboxPublishException("a send was not acknowledged", cause);
+    }
+
+    /** Failures that come back for this record whatever the state of the broker. */
+    private static boolean refusesTheRecord(Throwable failure) {
+        for (Throwable t = failure; t != null; t = t.getCause()) {
+            if (t instanceof RecordTooLargeException
+                    || t instanceof RecordBatchTooLargeException
+                    || t instanceof InvalidRecordException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Counts one failed attempt of a row and parks it at {@code maxAttempts}; never throws. */
+    private void countAttempt(long rowId) {
+        try {
+            Boolean parked = transaction.execute(status -> jdbc.sql(COUNT_ATTEMPT)
+                    .param("maxAttempts", maxAttempts)
+                    .param("now", OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC))
+                    .param("id", rowId)
+                    .query(Boolean.class)
+                    .optional()
+                    .orElse(false));
+            if (Boolean.TRUE.equals(parked)) {
+                log.atError()
+                        .addKeyValue("outboxId", rowId)
+                        .log("Outbox row parked after {} failed attempts; it is no longer published", maxAttempts);
+            }
+        } catch (RuntimeException e) {
+            // The next batch fails on the same row and counts again.
+            log.atWarn()
+                    .addKeyValue("outboxId", rowId)
+                    .log("Could not count a failed outbox attempt ({})", e.getClass().getSimpleName());
+        }
+    }
+
+    /** A batch failed because of one row; that row's attempt is counted once the batch rolled back. */
+    static final class RowFailedException extends OutboxPublishException {
+
+        private final long rowId;
+
+        RowFailedException(long rowId, String message, Throwable cause) {
+            super(message, cause);
+            this.rowId = rowId;
         }
     }
 

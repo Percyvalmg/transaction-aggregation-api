@@ -26,6 +26,7 @@ class OutboxPropertiesTest {
         yaml.put("txagg.outbox.relay-interval", "1s");
         yaml.put("txagg.outbox.batch-size", "100");
         yaml.put("txagg.outbox.send-timeout", "10s");
+        yaml.put("txagg.outbox.max-attempts", "5");
         yaml.put("txagg.outbox.relay.enabled", "true");
         return yaml;
     }
@@ -52,12 +53,14 @@ class OutboxPropertiesTest {
                         "TXAGG_OUTBOX_RELAY_INTERVAL", "250ms",
                         "TXAGG_OUTBOX_BATCH_SIZE", "7",
                         "TXAGG_OUTBOX_SEND_TIMEOUT", "3s",
+                        "TXAGG_OUTBOX_MAX_ATTEMPTS", "2",
                         "TXAGG_OUTBOX_RELAY_ENABLED", "false"),
                 yaml());
 
         assertThat(properties.relayInterval()).isEqualTo(Duration.ofMillis(250));
         assertThat(properties.batchSize()).isEqualTo(7);
         assertThat(properties.sendTimeout()).isEqualTo(Duration.ofSeconds(3));
+        assertThat(properties.maxAttempts()).isEqualTo(2);
         assertThat(properties.relay().enabled()).isFalse();
     }
 
@@ -68,6 +71,7 @@ class OutboxPropertiesTest {
         assertThat(properties.relayInterval()).isEqualTo(Duration.ofSeconds(1));
         assertThat(properties.batchSize()).isEqualTo(100);
         assertThat(properties.sendTimeout()).isEqualTo(Duration.ofSeconds(10));
+        assertThat(properties.maxAttempts()).isEqualTo(5);
         assertThat(properties.relay().enabled()).isTrue();
     }
 
@@ -94,6 +98,23 @@ class OutboxPropertiesTest {
     @ValueSource(strings = {"0", "-1"})
     void batchSizeBelowOneIsRefused(String value) {
         Map<String, Object> yaml = yamlWith("txagg.outbox.batch-size", value);
+
+        assertThatThrownBy(() -> bind(Map.of(), yaml))
+                .isInstanceOf(BindException.class);
+    }
+
+    @Test
+    void maxAttemptsIsFiveWhenNotMentioned() {
+        Map<String, Object> yaml = yaml();
+        yaml.remove("txagg.outbox.max-attempts");
+
+        assertThat(bind(Map.of(), yaml).maxAttempts()).isEqualTo(5);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1"})
+    void maxAttemptsBelowOneIsRefused(String value) {
+        Map<String, Object> yaml = yamlWith("txagg.outbox.max-attempts", value);
 
         assertThatThrownBy(() -> bind(Map.of(), yaml))
                 .isInstanceOf(BindException.class);

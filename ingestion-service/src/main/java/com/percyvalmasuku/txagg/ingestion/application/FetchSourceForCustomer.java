@@ -3,6 +3,7 @@ package com.percyvalmasuku.txagg.ingestion.application;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalCandidate;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalTransaction;
 import com.percyvalmasuku.txagg.ingestion.domain.Normalisation;
+import com.percyvalmasuku.txagg.ingestion.domain.RejectionReason;
 import com.percyvalmasuku.txagg.ingestion.domain.Source;
 import java.time.Clock;
 import java.time.Duration;
@@ -26,11 +27,14 @@ import org.slf4j.LoggerFactory;
  * extension, in one local transaction. Records that cannot be normalised are skipped and counted.
  * The lease is cleared when the unit ends, whether it succeeded or failed.
  *
- * <p>Log lines carry only {@code source}, {@code customerId} and {@code transactionId} (NFR5).
+ * <p>Log lines carry only {@code source}, {@code customerId}, {@code transactionId} and, for a
+ * skipped record, the rejection {@code reason}, which holds no source data (NFR5).
  */
 public class FetchSourceForCustomer {
 
     private static final Logger log = LoggerFactory.getLogger(FetchSourceForCustomer.class);
+    private static final String SOURCE = "source";
+    private static final String CUSTOMER_ID = "customerId";
 
     private final IngestionStore store;
     private final Map<Source, TransactionSource> sources;
@@ -109,12 +113,13 @@ public class FetchSourceForCustomer {
         for (CanonicalCandidate candidate : page.candidates()) {
             switch (candidate.normalise(source, customerId)) {
                 case Normalisation.Accepted(CanonicalTransaction transaction) -> accepted.add(transaction);
-                case Normalisation.Rejected rejected -> {
+                case Normalisation.Rejected(String sourceTxnId, RejectionReason reason) -> {
                     counts.rejected++;
                     log.atWarn()
-                            .addKeyValue("source", source)
-                            .addKeyValue("customerId", customerId)
-                            .addKeyValue("transactionId", rejected.sourceTxnId())
+                            .addKeyValue(SOURCE, source)
+                            .addKeyValue(CUSTOMER_ID, customerId)
+                            .addKeyValue("transactionId", sourceTxnId)
+                            .addKeyValue("reason", reason)
                             .log("Skipped a source record that could not be normalised");
                 }
             }
@@ -125,8 +130,8 @@ public class FetchSourceForCustomer {
     private static void logFailure(Source source, UUID customerId, RuntimeException e) {
         // The exception's message may carry source data; only its type is logged.
         log.atWarn()
-                .addKeyValue("source", source)
-                .addKeyValue("customerId", customerId)
+                .addKeyValue(SOURCE, source)
+                .addKeyValue(CUSTOMER_ID, customerId)
                 .log("Ingestion unit failed ({}); the cursor stays after the last committed page",
                         e.getClass().getSimpleName());
     }
@@ -137,8 +142,8 @@ public class FetchSourceForCustomer {
         } catch (RuntimeException e) {
             // The lease then expires on its own.
             log.atWarn()
-                    .addKeyValue("source", source)
-                    .addKeyValue("customerId", customerId)
+                    .addKeyValue(SOURCE, source)
+                    .addKeyValue(CUSTOMER_ID, customerId)
                     .log("Could not release the cursor lease ({})", e.getClass().getSimpleName());
         }
     }

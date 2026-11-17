@@ -47,6 +47,9 @@ txagg:
     # Longest wait for the acknowledgements of one batch; past it the batch rolls back and its rows
     # stay pending (TXAGG_OUTBOX_SEND_TIMEOUT).
     send-timeout: 10s
+    # Failures specific to one row (the broker refuses its record) after which it is parked and no
+    # longer published, so it cannot stall the rows behind it (TXAGG_OUTBOX_MAX_ATTEMPTS).
+    max-attempts: 5
     relay:
       # The relay runs on its own; tests switch it off (TXAGG_OUTBOX_RELAY_ENABLED).
       enabled: true

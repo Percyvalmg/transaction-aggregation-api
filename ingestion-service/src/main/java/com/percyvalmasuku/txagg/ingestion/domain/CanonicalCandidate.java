@@ -55,19 +55,17 @@ public record CanonicalCandidate(
 
     static final Instant LATEST = Instant.parse("+294276-12-31T23:59:59.999999Z");
 
-    private static final Pattern DECIMAL = Pattern.compile("^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)$");
-    private static final Pattern CURRENCY = Pattern.compile("^[A-Z]{3}$");
-    private static final Pattern EPOCH_MILLIS = Pattern.compile("^[0-9]{1,15}$");
-    private static final Pattern MCC = Pattern.compile("^[0-9]{4}$");
-    private static final Pattern MASKED_CARD_REF = Pattern.compile("^\\*{4}[0-9]{4}$");
+    private static final Pattern DECIMAL = Pattern.compile("^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)$");
+    private static final Pattern CURRENCY_CODE = Pattern.compile("^[A-Z]{3}$");
+    private static final Pattern EPOCH_MILLIS = Pattern.compile("^\\d{1,15}$");
+    private static final Pattern MCC_CODE = Pattern.compile("^\\d{4}$");
+    private static final Pattern MASKED_CARD_REF = Pattern.compile("^\\*{4}\\d{4}$");
 
     /** Checks the record and, when valid, returns it as the canonical transaction of this customer. */
     public Normalisation normalise(Source source, UUID customerId) {
-        if (sourceTxnId == null || sourceTxnId.isBlank()) {
-            return reject(RejectionReason.MISSING_TRANSACTION_ID);
-        }
-        if (sourceTxnId.length() > MAX_ID_LENGTH || sourceTxnId.indexOf('\0') >= 0) {
-            return reject(RejectionReason.MALFORMED_TRANSACTION_ID);
+        RejectionReason idProblem = idProblem();
+        if (idProblem != null) {
+            return reject(idProblem);
         }
         if (amount == null || !DECIMAL.matcher(amount).matches()) {
             return reject(RejectionReason.UNREADABLE_AMOUNT);
@@ -93,17 +91,9 @@ public record CanonicalCandidate(
         if (direction == null) {
             return reject(RejectionReason.MISSING_DIRECTION);
         }
-        if (description == null || description.isBlank()) {
-            return reject(RejectionReason.MISSING_DESCRIPTION);
-        }
-        if (description.indexOf('\0') >= 0) {
-            return reject(RejectionReason.MALFORMED_DESCRIPTION);
-        }
-        if (mcc != null && !MCC.matcher(mcc).matches()) {
-            return reject(RejectionReason.MALFORMED_MCC);
-        }
-        if (maskedCardRef != null && !MASKED_CARD_REF.matcher(maskedCardRef).matches()) {
-            return reject(RejectionReason.MALFORMED_MASKED_CARD_REF);
+        RejectionReason textProblem = textProblem();
+        if (textProblem != null) {
+            return reject(textProblem);
         }
         return new Normalisation.Accepted(new CanonicalTransaction(
                 source,
@@ -118,18 +108,48 @@ public record CanonicalCandidate(
                 maskedCardRef));
     }
 
+    /** Why the source's transaction id is refused, or null when it is usable. */
+    private RejectionReason idProblem() {
+        if (sourceTxnId == null || sourceTxnId.isBlank()) {
+            return RejectionReason.MISSING_TRANSACTION_ID;
+        }
+        if (sourceTxnId.length() > MAX_ID_LENGTH || sourceTxnId.indexOf('\0') >= 0) {
+            return RejectionReason.MALFORMED_TRANSACTION_ID;
+        }
+        return null;
+    }
+
+    /** Why the description, MCC or card reference is refused, or null when all are usable. */
+    private RejectionReason textProblem() {
+        if (description == null || description.isBlank()) {
+            return RejectionReason.MISSING_DESCRIPTION;
+        }
+        if (description.indexOf('\0') >= 0) {
+            return RejectionReason.MALFORMED_DESCRIPTION;
+        }
+        if (mcc != null && !MCC_CODE.matcher(mcc).matches()) {
+            return RejectionReason.MALFORMED_MCC;
+        }
+        if (maskedCardRef != null && !MASKED_CARD_REF.matcher(maskedCardRef).matches()) {
+            return RejectionReason.MALFORMED_MASKED_CARD_REF;
+        }
+        return null;
+    }
+
     private Normalisation reject(RejectionReason reason) {
         boolean hasId = sourceTxnId != null && !sourceTxnId.isBlank();
         return new Normalisation.Rejected(hasId ? sourceTxnId : null, reason);
     }
 
     private static boolean isKnownCurrency(String code) {
-        if (code == null || !CURRENCY.matcher(code).matches()) {
+        if (code == null || !CURRENCY_CODE.matcher(code).matches()) {
             return false;
         }
         try {
-            return Currency.getInstance(code).getCurrencyCode().equals(code);
-        } catch (IllegalArgumentException e) {
+            Currency known = Currency.getInstance(code);
+            // XXX, XTS and the metal and fund codes (XAU, XDR...) have no minor unit: not money.
+            return known.getCurrencyCode().equals(code) && known.getDefaultFractionDigits() >= 0;
+        } catch (IllegalArgumentException _) {
             return false;
         }
     }
@@ -155,13 +175,14 @@ public record CanonicalCandidate(
         }
         try {
             return OffsetDateTime.parse(transactedAt).toInstant();
-        } catch (DateTimeParseException withoutOffset) {
+        } catch (DateTimeParseException _) {
+            // No offset: a local date-time, read in the source's zone.
             if (localZone == null) {
                 return null;
             }
             try {
                 return LocalDateTime.parse(transactedAt).atZone(localZone).toInstant();
-            } catch (DateTimeException unreadable) {
+            } catch (DateTimeException _) {
                 return null;
             }
         }
