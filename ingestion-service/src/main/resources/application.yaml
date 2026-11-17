@@ -67,6 +67,12 @@ txagg:
       base-url: http://mock-sources:8080
       connect-timeout: 2s
       response-timeout: 5s
+    eft:
+      # The EFT source and the EFT adapter's own timeouts (TXAGG_INGESTION_EFT_BASE_URL,
+      # TXAGG_INGESTION_EFT_CONNECT_TIMEOUT, TXAGG_INGESTION_EFT_RESPONSE_TIMEOUT).
+      base-url: http://mock-sources:8080
+      connect-timeout: 2s
+      response-timeout: 5s
 
 server:
   port: 8080

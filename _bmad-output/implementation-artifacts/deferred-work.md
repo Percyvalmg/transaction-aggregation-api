@@ -69,3 +69,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-8-the-reviewer-walkthrough-passes-end-to-end.md`
   summary: ARCHITECTURE-SPINE Open Questions row 2 (contract tests against the packaged mock image) is answered in CI but not marked closed.
   evidence: CI builds the images before "Integration and contract tests", and `CardSourceContractIT` runs on the mock image. Row 1 has a "Closed by Story 1.8" note and row 2 has none. This is a planning-document edit, so it was left out of the code fix.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-1-eft-and-bank-transfer-transactions-flow.md`
+  summary: `*PropertiesTest` defaults tests bind a hand-copied map instead of the packaged `application.yaml`, so EFT/card/outbox/topic defaults are never really checked.
+  evidence: `IngestionPropertiesTest.yaml()` (lines 25-37) duplicates the yaml; changing `txagg.ingestion.eft.response-timeout` in `application.yaml` passes every test. Fix cross-cutting: load the real file like `SharedKafkaPropertiesTest.flattened`.

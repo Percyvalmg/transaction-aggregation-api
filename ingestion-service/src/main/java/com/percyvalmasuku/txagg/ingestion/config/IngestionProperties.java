@@ -14,16 +14,20 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param pollInterval time between the end of one poll round and the start of the next
  * @param scheduler the trigger of poll rounds
  * @param card how the {@code CARD} source is reached
+ * @param eft how the {@code EFT} source is reached
  */
 @ConfigurationProperties("txagg.ingestion")
 public record IngestionProperties(
-        Duration cursorLease, Duration pollInterval, @DefaultValue Scheduler scheduler, Card card) {
+        Duration cursorLease, Duration pollInterval, @DefaultValue Scheduler scheduler, Card card, Eft eft) {
 
     public IngestionProperties {
         requirePositive(cursorLease, "txagg.ingestion.cursor-lease");
         requirePositive(pollInterval, "txagg.ingestion.poll-interval");
         if (card == null) {
             throw new IllegalArgumentException("txagg.ingestion.card.* must be set");
+        }
+        if (eft == null) {
+            throw new IllegalArgumentException("txagg.ingestion.eft.* must be set");
         }
     }
 
@@ -43,6 +47,22 @@ public record IngestionProperties(
             }
             requirePositive(connectTimeout, "txagg.ingestion.card.connect-timeout");
             requirePositive(responseTimeout, "txagg.ingestion.card.response-timeout");
+        }
+    }
+
+    /**
+     * @param baseUrl where the EFT source is served
+     * @param connectTimeout longest wait for a connection to the EFT source
+     * @param responseTimeout longest wait for the EFT source's response
+     */
+    public record Eft(URI baseUrl, Duration connectTimeout, Duration responseTimeout) {
+
+        public Eft {
+            if (baseUrl == null) {
+                throw new IllegalArgumentException("txagg.ingestion.eft.base-url must be set");
+            }
+            requirePositive(connectTimeout, "txagg.ingestion.eft.connect-timeout");
+            requirePositive(responseTimeout, "txagg.ingestion.eft.response-timeout");
         }
     }
 

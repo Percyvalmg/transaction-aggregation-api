@@ -112,7 +112,7 @@ class CardSourceContractIT {
         UUID customer = MockSources.demoCustomers().getLast();
         Read before = readToTheEnd(customer, Optional.empty());
 
-        List<String> emitted = mock.emitCard(customer, 3);
+        List<String> emitted = mock.emit("CARD", customer, 3);
         Read after = readToTheEnd(customer, before.cursor());
 
         assertThat(after.candidates()).extracting(CanonicalCandidate::sourceTxnId).containsExactlyElementsOf(emitted);
@@ -128,7 +128,7 @@ class CardSourceContractIT {
         Read before = readToTheEnd(customer, Optional.empty());
         assertThat(before.cursor()).contains("0:" + SEED_RECORDS);
 
-        List<String> emitted = mock.emitCard(customer, CardTransactionSource.PAGE_SIZE);
+        List<String> emitted = mock.emit("CARD", customer, CardTransactionSource.PAGE_SIZE);
         Read after = readToTheEnd(customer, before.cursor());
 
         assertThat(after.candidates()).extracting(CanonicalCandidate::sourceTxnId).containsExactlyElementsOf(emitted);

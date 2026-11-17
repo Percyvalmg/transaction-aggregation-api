@@ -5,9 +5,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -58,9 +60,13 @@ final class MockSources implements AutoCloseable {
         return URI.create("http://" + container.getHost() + ":" + container.getMappedPort(8080));
     }
 
-    /** {@code POST /admin/emit}: appends {@code count} card records; returns their ids. */
-    List<String> emitCard(UUID customerId, int count) {
-        String body = "{\"source\":\"CARD\",\"customerId\":\"" + customerId + "\",\"count\":" + count + "}";
+    /**
+     * {@code POST /admin/emit}: appends {@code count} records of a source; returns their ids.
+     *
+     * @param source the mock's source name, such as {@code CARD} or {@code EFT}
+     */
+    List<String> emit(String source, UUID customerId, int count) {
+        String body = "{\"source\":\"" + source + "\",\"customerId\":\"" + customerId + "\",\"count\":" + count + "}";
         HttpRequest request = HttpRequest.newBuilder(baseUrl().resolve("/admin/emit"))
                 .timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")
@@ -75,6 +81,40 @@ final class MockSources implements AutoCloseable {
             JsonMapper.shared().readTree(response.body()).path("transactionIds")
                     .forEach(id -> ids.add(id.asString()));
             return ids;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The {@code next} token the EFT source returns once the customer is read to the end. */
+    String eftEnd(UUID customerId) {
+        String after = null;
+        for (int batch = 0; batch < 1000; batch++) {
+            String query = "/eft/customers/" + customerId + "/payments?limit=100"
+                    + (after == null ? "" : "&after=" + URLEncoder.encode(after, StandardCharsets.UTF_8));
+            JsonNode body = JsonMapper.shared().readTree(get(query));
+            after = body.path("next").asString();
+            if (body.path("items").isEmpty()) {
+                return after;
+            }
+        }
+        throw new IllegalStateException("the EFT source did not reach its end");
+    }
+
+    private String get(String pathAndQuery) {
+        HttpRequest request = HttpRequest.newBuilder(baseUrl().resolve(pathAndQuery))
+                .timeout(Duration.ofSeconds(10))
+                .GET()
+                .build();
+        try {
+            HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                throw new IllegalStateException("the mock answered " + response.statusCode());
+            }
+            return response.body();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (InterruptedException e) {

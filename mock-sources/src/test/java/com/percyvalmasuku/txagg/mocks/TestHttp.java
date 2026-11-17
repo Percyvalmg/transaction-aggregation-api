@@ -3,9 +3,11 @@ package com.percyvalmasuku.txagg.mocks;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -48,6 +50,36 @@ public final class TestHttp {
 
     public long cardTotal(UUID customerId) {
         return json(get("/card/transactions?customerId=" + customerId)).path("totalElements").asLong();
+    }
+
+    /** Every EFT record of the customer, following continuation tokens to the end. */
+    public List<JsonNode> allEftRecords(UUID customerId, int limit) {
+        return readEftToTheEnd(customerId, null, limit).records();
+    }
+
+    /** EFT records read to the end from a token, and the token that marks the end. */
+    public record EftRead(List<JsonNode> records, String next) {}
+
+    /** Follows {@code next} from {@code after} (null for the first batch) until a batch is empty. */
+    public EftRead readEftToTheEnd(UUID customerId, String after, int limit) {
+        List<JsonNode> records = new ArrayList<>();
+        String token = after;
+        while (true) {
+            JsonNode body = json(get(eftPath(customerId, token, limit)));
+            if (body.path("items").isEmpty()) {
+                return new EftRead(records, body.path("next").asString());
+            }
+            body.path("items").forEach(records::add);
+            token = body.path("next").asString();
+        }
+    }
+
+    public long eftTotal(UUID customerId) {
+        return allEftRecords(customerId, 100).size();
+    }
+
+    public static String eftPath(UUID customerId, String after, int limit) {
+        return "/eft/customers/" + customerId + "/payments?limit=" + limit + (after == null ? "" : "&after=" + URLEncoder.encode(after, StandardCharsets.UTF_8));
     }
 
     public static JsonNode json(HttpResponse<String> response) {
