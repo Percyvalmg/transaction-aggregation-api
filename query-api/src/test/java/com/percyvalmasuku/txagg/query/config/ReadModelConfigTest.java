@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -45,7 +46,7 @@ class ReadModelConfigTest {
     private final Consumer<?, ?> consumer = mock(Consumer.class);
     // Not running: the handler's back-off sleep returns at once.
     private final MessageListenerContainer container = mock(MessageListenerContainer.class);
-    private final ConsumerRecord<String, Object> record =
+    private final ConsumerRecord<String, Object> consumed =
             new ConsumerRecord<>(Topics.TRANSACTION_INGESTED, 2, 41L, "customer", "event");
 
     @SuppressWarnings("unchecked")
@@ -65,11 +66,11 @@ class ReadModelConfigTest {
 
     private void assertNeverRecovered(Exception failure) {
         for (int attempt = 1; attempt <= MANY_ATTEMPTS; attempt++) {
-            assertThatThrownBy(() -> handler.handleRemaining(failure, List.of(record), consumer, container))
+            assertThatThrownBy(() -> handler.handleRemaining(failure, List.of(consumed), consumer, container))
                     .as("attempt %d is retried: the record is sought back and the failure rethrown", attempt)
                     .isNotNull();
         }
-        verify(consumer, org.mockito.Mockito.times(MANY_ATTEMPTS)).seek(new TopicPartition(record.topic(), 2), 41L);
+        verify(consumer, times(MANY_ATTEMPTS)).seek(new TopicPartition(consumed.topic(), 2), 41L);
         verify(bytes, never()).send(any(ProducerRecord.class));
         verify(events, never()).send(any(ProducerRecord.class));
     }
@@ -92,7 +93,7 @@ class ReadModelConfigTest {
     void invalidEventIsDeadLetteredAtOnceOnItsPartition() {
         handler.handleRemaining(
                 new ListenerExecutionFailedException("listener failed", new InvalidEventException("amount must be positive")),
-                List.of(record), consumer, container);
+                List.of(consumed), consumer, container);
 
         ArgumentCaptor<ProducerRecord<Object, Object>> sent = ArgumentCaptor.forClass(ProducerRecord.class);
         verify(events).send(sent.capture());

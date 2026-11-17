@@ -44,7 +44,7 @@ class LateTopicIT {
     @Test
     void serviceStaysLiveWithoutTheTopicAndConsumesOnceItIsCreated() throws Exception {
         try (Admin admin = Messaging.admin(KAFKA)) {
-            assertThat(admin.listTopics().names().get()).doesNotContain(Topics.TRANSACTION_INGESTED);
+            assertThat(admin.listTopics().names().get().contains(Topics.TRANSACTION_INGESTED)).isFalse();
         }
         Map<String, Object> properties = new HashMap<>(DATABASE.properties());
         properties.put("txagg.kafka.bootstrap-servers", KAFKA.getBootstrapServers());
@@ -59,7 +59,8 @@ class LateTopicIT {
             probe.scheduleWithFixedDelay(() -> liveness.add(status(uri)), 0, 500, TimeUnit.MILLISECONDS);
 
             // Long enough for the listener to have polled for the missing topic several times.
-            Thread.sleep(Duration.ofSeconds(10));
+            await().during(Duration.ofSeconds(10)).atMost(PATIENCE)
+                    .until(() -> liveness.stream().allMatch(code -> code == 200));
             Messaging.createIngestedTopic(KAFKA);
             UUID customer = UUID.randomUUID();
             UUID transaction = UUID.randomUUID();

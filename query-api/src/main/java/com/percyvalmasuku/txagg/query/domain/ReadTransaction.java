@@ -5,7 +5,6 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -45,9 +44,9 @@ public record ReadTransaction(
     public static final int AMOUNT_SCALE = 4;
 
     private static final int AMOUNT_INTEGER_DIGITS = 15;
-    private static final Pattern CURRENCY = Pattern.compile("[A-Z]{3}");
-    private static final Pattern MCC = Pattern.compile("[0-9]{4}");
-    private static final Pattern MASKED_CARD_REF = Pattern.compile("\\*{4}[0-9]{4}");
+    private static final Pattern CURRENCY_CODE = Pattern.compile("[A-Z]{3}");
+    private static final Pattern MCC_DIGITS = Pattern.compile("\\d{4}");
+    private static final Pattern MASKED_CARD_REF = Pattern.compile("\\*{4}\\d{4}");
 
     /** The source system, as in the {@code CanonicalTransaction} contract. */
     public enum Source { CARD, EFT, CASH_VOUCHER, POS }
@@ -72,10 +71,10 @@ public record ReadTransaction(
             throw new IllegalArgumentException("sourceTxnId must not be blank");
         }
         amount = amount(amount);
-        if (!CURRENCY.matcher(currency).matches()) {
+        if (!CURRENCY_CODE.matcher(currency).matches()) {
             throw new IllegalArgumentException("currency must be three upper-case letters");
         }
-        if (mcc != null && !MCC.matcher(mcc).matches()) {
+        if (mcc != null && !MCC_DIGITS.matcher(mcc).matches()) {
             throw new IllegalArgumentException("mcc must be four digits");
         }
         if (maskedCardRef != null && !MASKED_CARD_REF.matcher(maskedCardRef).matches()) {

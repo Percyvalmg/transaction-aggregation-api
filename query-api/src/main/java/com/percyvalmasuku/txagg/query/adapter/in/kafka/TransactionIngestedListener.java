@@ -34,8 +34,8 @@ public class TransactionIngestedListener {
     }
 
     @KafkaListener(id = GROUP_ID, topics = Topics.TRANSACTION_INGESTED, groupId = GROUP_ID)
-    public void on(ConsumerRecord<String, TransactionIngested> record) {
-        TransactionIngested event = record.value();
+    public void on(ConsumerRecord<String, TransactionIngested> consumed) {
+        TransactionIngested event = consumed.value();
         ReadTransaction arrived = IngestedEventMapper.toReadTransaction(event, businessZone);
         ApplyTransition.Outcome outcome = applyTransition.apply(Transition.ingested(arrived));
         // Ids, source and outcome only: no amount, description or card reference in logs (NFR5).

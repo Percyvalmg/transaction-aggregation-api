@@ -182,13 +182,12 @@ class ArchitectureTest {
     void readModelWriteRuleFailsOnAWriteOutsideApplication() {
         List<String> violations = violations(ArchitectureRules.onlyApplicationWritesTheReadModel(FIXTURE));
 
-        assertThat(violations).anyMatch(violation(
-                "adapter.in.kafka.ListenerWritesReadModel", "application.ReadModelStore.update"));
-        assertThat(violations).anyMatch(violation(
-                "adapter.in.kafka.ListenerWritesReadModel", "application.ReadModelStore.insert"));
-        assertThat(violations).noneMatch(mentions("application.SomeUseCase"));
-        assertThat(violations).noneMatch(mentions("adapter.out.persistence.SomeReadModelStore"));
-        assertThat(violations).noneMatch(mentions("adapter.in.kafka.ListenerLocksReadModel"));
+        assertThat(violations)
+                .anyMatch(violation("adapter.in.kafka.ListenerWritesReadModel", "application.ReadModelStore.update"))
+                .anyMatch(violation("adapter.in.kafka.ListenerWritesReadModel", "application.ReadModelStore.insert"))
+                .noneMatch(mentions("application.SomeUseCase"))
+                .noneMatch(mentions("adapter.out.persistence.SomeReadModelStore"))
+                .noneMatch(mentions("adapter.in.kafka.ListenerLocksReadModel"));
     }
 
     private static List<String> violations(ArchRule rule) {

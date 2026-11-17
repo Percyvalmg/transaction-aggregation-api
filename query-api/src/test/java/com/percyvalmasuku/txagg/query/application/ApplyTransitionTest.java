@@ -79,7 +79,7 @@ class ApplyTransitionTest {
         assertThat(applyTransition.apply(transition(stored.transactionId(), before -> Optional.of(categorised))))
                 .isEqualTo(ApplyTransition.Outcome.UPDATED);
 
-        assertThat(store.rows.get(stored.transactionId())).isEqualTo(categorised);
+        assertThat(store.rows).containsEntry(stored.transactionId(), categorised);
         assertThat(store.calls).containsExactly("lock", "update");
     }
 
@@ -101,7 +101,8 @@ class ApplyTransitionTest {
         store.rows.put(stored.transactionId(), stored);
         UUID id = stored.transactionId();
 
-        assertThatThrownBy(() -> applyTransition.apply(transition(id, before -> Optional.empty())))
+        Transition removal = transition(id, before -> Optional.empty());
+        assertThatThrownBy(() -> applyTransition.apply(removal))
                 .isInstanceOf(IllegalStateException.class);
         Transition otherId = transition(id, before -> Optional.of(pending(UUID.randomUUID(), "1")));
         assertThatThrownBy(() -> applyTransition.apply(otherId)).isInstanceOf(IllegalStateException.class);

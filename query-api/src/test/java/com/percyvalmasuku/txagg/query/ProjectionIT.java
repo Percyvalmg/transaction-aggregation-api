@@ -117,22 +117,22 @@ class ProjectionIT {
     }
 
     private List<ConsumerRecord<String, byte[]>> deadLetters() {
-        return Messaging.records(KAFKA, DLT).stream().filter(record -> customer.toString().equals(record.key())).toList();
+        return Messaging.records(KAFKA, DLT).stream().filter(deadLetter -> customer.toString().equals(deadLetter.key())).toList();
     }
 
-    private static String header(ConsumerRecord<?, ?> record, String name) {
-        Header header = record.headers().lastHeader(name);
+    private static String header(ConsumerRecord<?, ?> consumed, String name) {
+        Header header = consumed.headers().lastHeader(name);
         return header == null ? null : new String(header.value(), StandardCharsets.UTF_8);
     }
 
     /** The recoverer writes the source offset as a big-endian long. */
-    private static long originalOffset(ConsumerRecord<?, ?> record) {
-        return ByteBuffer.wrap(record.headers().lastHeader("kafka_dlt-original-offset").value()).getLong();
+    private static long originalOffset(ConsumerRecord<?, ?> consumed) {
+        return ByteBuffer.wrap(consumed.headers().lastHeader("kafka_dlt-original-offset").value()).getLong();
     }
 
     /** The exception class names the dead-letter recoverer records on a dead letter. */
-    private static String exceptions(ConsumerRecord<?, ?> record) {
-        return header(record, "kafka_dlt-exception-fqcn") + " " + header(record, "kafka_dlt-exception-cause-fqcn");
+    private static String exceptions(ConsumerRecord<?, ?> consumed) {
+        return header(consumed, "kafka_dlt-exception-fqcn") + " " + header(consumed, "kafka_dlt-exception-cause-fqcn");
     }
 
     private static UUID demoCustomer() throws IOException {
@@ -255,8 +255,9 @@ class ProjectionIT {
                     Messaging.event(customer, one, new BigDecimal("1.0000"), Instant.parse("2026-11-16T10:00:00Z")));
             Messaging.send(avro, customer.toString(),
                     Messaging.event(customer, two, new BigDecimal("2.0000"), Instant.parse("2026-11-16T10:00:00Z")));
-            Thread.sleep(OUTAGE);
-            assertThat(deadLetters()).as("nothing dead-lettered while the database is down").isEmpty();
+            await().during(OUTAGE).atMost(OUTAGE.plus(PATIENCE)).pollInterval(Duration.ofMillis(500))
+                    .untilAsserted(() -> assertThat(deadLetters())
+                            .as("nothing dead-lettered while the database is down").isEmpty());
         } finally {
             DockerClientFactory.instance().client().unpauseContainerCmd(postgres).exec();
         }
@@ -291,9 +292,11 @@ class ProjectionIT {
         DockerClientFactory.instance().client().pauseContainerCmd(registry).exec();
         try {
             Messaging.send(raw, customer.toString(), framed);
-            Thread.sleep(OUTAGE);
-            assertThat(rowCount(transaction)).as("not applied while the registry is down").isZero();
-            assertThat(deadLetters()).as("nothing dead-lettered while the registry is down").isEmpty();
+            await().during(OUTAGE).atMost(OUTAGE.plus(PATIENCE)).pollInterval(Duration.ofMillis(500))
+                    .untilAsserted(() -> {
+                        assertThat(rowCount(transaction)).as("not applied while the registry is down").isZero();
+                        assertThat(deadLetters()).as("nothing dead-lettered while the registry is down").isEmpty();
+                    });
         } finally {
             DockerClientFactory.instance().client().unpauseContainerCmd(registry).exec();
         }
