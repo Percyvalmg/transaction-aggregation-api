@@ -128,7 +128,9 @@ class CardMockTest {
         "?customerId=%s&size=0",
         "?customerId=%s&size=201",
         "?customerId=%s&size=" + SENT_VALUE,
-        "?customerId=%s&page=99999999999"
+        "?customerId=%s&page=99999999999",
+        // %S upper-cases the customer id: only the lower-case form is the contract's.
+        "?customerId=%S"
     })
     void badRequestIsRefusedWithoutRepeatingTheValue(String query) {
         HttpResponse<String> response = http.get("/card/transactions" + query.formatted(customers.getFirst()));
@@ -155,10 +157,10 @@ class CardMockTest {
     @Test
     void noFieldHoldsAFullCardNumber() {
         for (UUID customer : customers) {
-            for (JsonNode record : http.allCardRecords(customer, 200)) {
-                record.properties().forEach(field -> assertThat(CARD_NUMBER.matcher(field.getValue().asString()).find())
-                        .as(field.getKey() + " of " + record).isFalse());
-                assertThat(record.path("maskedCard").asString()).matches("XXXX-XXXX-XXXX-\\d{4}");
+            for (JsonNode cardRecord : http.allCardRecords(customer, 200)) {
+                cardRecord.properties().forEach(field -> assertThat(CARD_NUMBER.matcher(field.getValue().asString()).find())
+                        .as(field.getKey() + " of " + cardRecord).isFalse());
+                assertThat(cardRecord.path("maskedCard").asString()).matches("XXXX-XXXX-XXXX-\\d{4}");
             }
         }
     }
@@ -167,7 +169,7 @@ class CardMockTest {
     void merchantCodesSpanSeveralTaxonomyCategoriesAndKeepLeadingZeros() {
         List<String> mccs = new ArrayList<>();
         customers.forEach(customer ->
-                http.allCardRecords(customer, 200).forEach(record -> mccs.add(record.path("mcc").asString())));
+                http.allCardRecords(customer, 200).forEach(cardRecord -> mccs.add(cardRecord.path("mcc").asString())));
 
         assertThat(mccs).allMatch(mcc -> mcc.matches("\\d{4}"));
         Set<String> categories = mccs.stream()
@@ -175,19 +177,20 @@ class CardMockTest {
                 .map(TAXONOMY_SIGNALS::get)
                 .collect(Collectors.toSet());
         assertThat(categories).hasSizeGreaterThanOrEqualTo(4);
-        assertThat(mccs).anyMatch(mcc -> mcc.startsWith("0"));
-        assertThat(mccs).anyMatch(mcc -> !TAXONOMY_SIGNALS.containsKey(mcc) && !mcc.startsWith("0"));
+        assertThat(mccs)
+                .anyMatch(mcc -> mcc.startsWith("0"))
+                .anyMatch(mcc -> !TAXONOMY_SIGNALS.containsKey(mcc) && !mcc.startsWith("0"));
     }
 
     @Test
     void transactionTimesAreUtcAndMoneyIsIntegerMinorUnits() {
-        for (JsonNode record : http.allCardRecords(customers.getFirst(), 200)) {
-            assertThat(record.path("transactedAt").asString()).endsWith("Z");
-            Instant.parse(record.path("transactedAt").asString());
-            assertThat(record.path("amountMinor").isIntegralNumber()).isTrue();
-            assertThat(record.path("amountMinor").asLong()).isPositive();
-            assertThat(record.path("currency").asString()).isEqualTo("ZAR");
-            assertThat(record.path("type").asString()).isIn("PURCHASE", "REFUND");
+        for (JsonNode cardRecord : http.allCardRecords(customers.getFirst(), 200)) {
+            assertThat(cardRecord.path("transactedAt").asString()).endsWith("Z");
+            Instant.parse(cardRecord.path("transactedAt").asString());
+            assertThat(cardRecord.path("amountMinor").isIntegralNumber()).isTrue();
+            assertThat(cardRecord.path("amountMinor").asLong()).isPositive();
+            assertThat(cardRecord.path("currency").asString()).isEqualTo("ZAR");
+            assertThat(cardRecord.path("type").asString()).isIn("PURCHASE", "REFUND");
         }
     }
 
@@ -213,7 +216,7 @@ class CardMockTest {
 
     private static List<String> ids(Iterable<JsonNode> records) {
         List<String> ids = new ArrayList<>();
-        records.forEach(record -> ids.add(record.path("transactionId").asString()));
+        records.forEach(cardRecord -> ids.add(cardRecord.path("transactionId").asString()));
         return ids;
     }
 

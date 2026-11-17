@@ -30,7 +30,7 @@ public class EmitController {
 
     private static final Logger log = LoggerFactory.getLogger(EmitController.class);
     private static final Pattern UUID_FORM = Pattern.compile(
-            "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
+            "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
     private static final String SOURCES = Arrays.stream(Source.values())
             .map(Source::name)
             .collect(Collectors.joining(", "));
@@ -58,7 +58,7 @@ public class EmitController {
     public record EmitRefusal(String reason) {}
 
     @PostMapping(path = "/admin/emit", consumes = "application/json", produces = "application/json")
-    public ResponseEntity<?> emit(@RequestBody EmitRequest request) {
+    public ResponseEntity<Object> emit(@RequestBody EmitRequest request) {
         Source source = parseSource(request.source());
         if (source == null) {
             return refuse("source must be one of " + SOURCES);
@@ -68,7 +68,7 @@ public class EmitController {
             return refuse("source is not implemented by this mock yet");
         }
         if (request.customerId() == null || !UUID_FORM.matcher(request.customerId()).matches()) {
-            return refuse("customerId must be a UUID");
+            return refuse("customerId must be a lower-case UUID");
         }
         UUID customerId = UUID.fromString(request.customerId());
         if (!customers.contains(customerId)) {
@@ -83,7 +83,7 @@ public class EmitController {
         } else {
             try {
                 transactedAt = Instant.parse(request.transactedAt());
-            } catch (DateTimeParseException e) {
+            } catch (DateTimeParseException _) {
                 return refuse("transactedAt must be an ISO 8601 instant");
             }
         }
@@ -103,7 +103,7 @@ public class EmitController {
                 .orElse(null);
     }
 
-    static ResponseEntity<EmitRefusal> refuse(String reason) {
+    static ResponseEntity<Object> refuse(String reason) {
         return ResponseEntity.badRequest().body(new EmitRefusal(reason));
     }
 }

@@ -152,8 +152,8 @@ git config core.hooksPath .githooks         # once: run the check on every branc
 scripts/sonar-check.sh                      # or run it by hand
 ```
 
-It fails when files changed against `origin/main` carry an open bug or vulnerability. Code smells
-and security hotspots are listed but do not fail it. The SonarQube container (`txagg-sonar`, port
+It fails when files changed against `origin/main` carry any open issue: bug, vulnerability or code
+smell. Security hotspots are listed but do not fail it. The SonarQube container (`txagg-sonar`, port
 9009) is kept for the next run. `SKIP_SONAR=1 git push` skips the hook once.
 
 The design is described in `docs/`: the brief, C4 diagrams and architecture decision records.

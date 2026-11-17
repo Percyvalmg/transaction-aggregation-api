@@ -1,5 +1,5 @@
 {
-  "description": "The three synthetic demo customers. This file is the only definition of their ids: mocks, seed data, realm users and tests read it.",
+  "description": "The three synthetic demo customers. This file is the definition of their ids: mocks, seed data and tests read it. The Keycloak realm (infra/keycloak/txagg-realm.json) repeats them, and DemoCustomersIT checks that the two agree.",
   "customers": [
     {
       "customerId": "2540e6ad-271b-41a3-8772-171d45777b1f",

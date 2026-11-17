@@ -69,7 +69,7 @@ class AdminEmitTest {
         assertThat(all).hasSize((int) before + 2);
         List<JsonNode> last = all.subList(all.size() - 2, all.size());
         assertThat(ids(last)).isEqualTo(strings(json(response).path("transactionIds")));
-        assertThat(last).allSatisfy(record -> assertThat(record.path("transactedAt").asString()).isEqualTo(past));
+        assertThat(last).allSatisfy(cardRecord -> assertThat(cardRecord.path("transactedAt").asString()).isEqualTo(past));
         // Earlier in time than records already there, yet last in arrival order.
         assertThat(all.getFirst().path("transactedAt").asString()).isGreaterThan(past);
     }
@@ -94,6 +94,7 @@ class AdminEmitTest {
         "{\"source\":\"POS\",\"customerId\":\"%1$s\",\"count\":1}",
         "{\"source\":\"CARD\",\"customerId\":\"%2$s\",\"count\":1}",
         "{\"source\":\"CARD\",\"customerId\":\"not-a-uuid\",\"count\":1}",
+        "{\"source\":\"CARD\",\"customerId\":\"%1$S\",\"count\":1}",
         "{\"source\":\"CARD\",\"count\":1}",
         "{\"source\":\"CARD\",\"customerId\":\"%1$s\",\"count\":0}",
         "{\"source\":\"CARD\",\"customerId\":\"%1$s\",\"count\":1001}",
@@ -119,7 +120,7 @@ class AdminEmitTest {
     }
 
     private static List<String> ids(List<JsonNode> records) {
-        return records.stream().map(record -> record.path("transactionId").asString()).toList();
+        return records.stream().map(cardRecord -> cardRecord.path("transactionId").asString()).toList();
     }
 
     private static List<String> strings(JsonNode array) {

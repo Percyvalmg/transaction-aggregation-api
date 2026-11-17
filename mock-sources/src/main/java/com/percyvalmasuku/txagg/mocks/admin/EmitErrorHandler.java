@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 class EmitErrorHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    ResponseEntity<EmitController.EmitRefusal> unreadable() {
+    ResponseEntity<Object> unreadable() {
         return EmitController.refuse(
                 "body must be a JSON object with source, customerId and an integer count");
     }

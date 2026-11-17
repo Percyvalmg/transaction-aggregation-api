@@ -7,7 +7,8 @@
 #
 # Fails (exit 1) when the files changed against the base branch carry any
 # open issue: bug, vulnerability or code smell. Security hotspots on those
-# files are listed but do not fail the check.
+# files are listed but do not fail the check. Exits 2 when the build or the
+# scan fails, or when there is no merge-base with the base branch.
 #
 # Usage: scripts/sonar-check.sh [base-ref]     (default base: origin/main)
 # Env:   SONAR_SKIP_BUILD=1  reuse compiled classes from a previous build
@@ -64,26 +65,31 @@ trap 'curl -s -u "$AUTH" -X POST "$HOST/api/user_tokens/revoke" --data-urlencode
 curl -s -u "$AUTH" -X POST "$HOST/api/qualityprofiles/set_default" \
   --data-urlencode "language=java" --data-urlencode "qualityProfile=Sonar way comprehensive" >/dev/null
 
-GOALS="-DskipTests install"
-if [ "${SONAR_SKIP_BUILD:-0}" = "1" ]; then GOALS=""; fi
-echo "sonar: building and scanning"
-# shellcheck disable=SC2086
-./mvnw -B -q $GOALS "$SCANNER" \
+git fetch -q origin 2>/dev/null || true
+BASE=$(git merge-base "$BASE_REF" HEAD) || { echo "sonar: no merge-base with $BASE_REF"; exit 2; }
+
+# A failed build must fail the check, not leave the previous analysis to be judged.
+if [ "${SONAR_SKIP_BUILD:-0}" != "1" ]; then
+  echo "sonar: building"
+  ./mvnw -B -q -DskipTests install || { echo "sonar: build failed"; exit 2; }
+fi
+STARTED=$(date +%s)
+echo "sonar: scanning"
+./mvnw -B -q "$SCANNER" \
   -Dsonar.host.url="$HOST" -Dsonar.token="$TOKEN" \
   -Dsonar.projectKey="$PROJECT_KEY" -Dsonar.projectName="$PROJECT_KEY" \
   -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=600 \
-  || true   # the first scan has no new-code baseline, so judge issues below
+  || true   # a failed quality gate also exits non-zero; the issues are judged below
 
-git fetch -q origin 2>/dev/null || true
-CHANGED=$( { git diff --name-only --diff-filter=AMR "$(git merge-base "$BASE_REF" HEAD)" HEAD
+CHANGED=$( { git diff --name-only --diff-filter=AMR "$BASE" HEAD
              git diff --name-only --diff-filter=AMR HEAD; } | sort -u)
 
 status=0
 # shellcheck disable=SC2086
-python3 - "$HOST" "$AUTH" "$PROJECT_KEY" $CHANGED <<'PY' || status=$?
-import base64, json, sys, urllib.parse, urllib.request
+python3 - "$HOST" "$AUTH" "$PROJECT_KEY" "$STARTED" $CHANGED <<'PY' || status=$?
+import base64, datetime, json, sys, urllib.parse, urllib.request
 
-host, auth, key, *changed = sys.argv[1:]
+host, auth, key, started, *changed = sys.argv[1:]
 changed = set(changed)
 hdr = {"Authorization": "Basic " + base64.b64encode(auth.encode()).decode()}
 
@@ -103,6 +109,14 @@ def fetch(path, field, **params):
 
 def rel(component):
     return component.split(":", 1)[1] if ":" in component else component
+
+# Judge only an analysis of this run: a scan that failed leaves the previous one in place.
+analyses = get("/api/project_analyses/search", project=key, ps=1).get("analyses", [])
+latest = (datetime.datetime.strptime(analyses[0]["date"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
+          if analyses else 0)
+if latest < int(started) - 5:
+    print("sonar: the scan did not complete; no analysis from this run to judge")
+    sys.exit(2)
 
 issues = [i for i in fetch("/api/issues/search", "issues", componentKeys=key,
                            issueStatuses="OPEN,CONFIRMED")

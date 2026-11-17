@@ -79,6 +79,7 @@ class CardContractTest {
     @ValueSource(strings = {
         "",
         "?customerId=not-a-uuid",
+        "?customerId=%S",
         "?customerId=%s&page=-1",
         "?customerId=%s&page=x",
         "?customerId=%s&size=0",
@@ -122,7 +123,7 @@ class CardContractTest {
 
     private static ValidationReport validate(OpenApiInteractionValidator validator, HttpResponse<String> response) {
         SimpleResponse.Builder builder = SimpleResponse.Builder.status(response.statusCode()).withBody(response.body());
-        response.headers().firstValue("Content-Type").ifPresent(type -> builder.withContentType(type));
+        response.headers().firstValue("Content-Type").ifPresent(builder::withContentType);
         return validator.validateResponse(PATH, Request.Method.GET, builder.build());
     }
 

@@ -4,8 +4,9 @@ title = "transaction-aggregation-api"
 [extend]
 useDefault = true
 
-# Reserved for the Keycloak realm file of Story 1.7: its users are synthetic demo fixtures with
-# throwaway passwords. Nothing else is exempt.
+# Reserved for the Keycloak realm file of Story 1.7: its users are synthetic demo fixtures. The
+# only other exemptions are the history findings listed in .gitleaksignore (the throwaway local
+# SonarQube credentials of scripts/sonar-check.sh).
 [[allowlists]]
 description = "Synthetic demo users of the Keycloak realm"
-paths = ['''^infra/keycloak/''']
+paths = ['''^infra/keycloak/txagg-realm\.json$''']
