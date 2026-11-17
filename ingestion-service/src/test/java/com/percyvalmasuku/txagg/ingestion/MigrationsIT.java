@@ -51,7 +51,7 @@ class MigrationsIT {
     @Test
     void keysAndNullabilityAreThoseOfTheStore() throws Exception {
         IngestionDatabase database = IngestionDatabase.fresh();
-        try (ConfigurableApplicationContext ignored = start(database)) {
+        try (var _ = start(database)) {
             assertThat(database.asAdmin("""
                             select pg_get_constraintdef(c.oid) from pg_constraint c
                               join pg_class t on t.oid = c.conrelid
@@ -112,7 +112,9 @@ class MigrationsIT {
                             "transaction_id:NO:uuid",
                             "occurred_at:NO:timestamp with time zone",
                             "traceparent:YES:text",
-                            "published_at:YES:timestamp with time zone");
+                            "published_at:YES:timestamp with time zone",
+                            "attempts:NO:integer",
+                            "failed_at:YES:timestamp with time zone");
             assertThat(database.asAdmin("""
                             select pg_get_constraintdef(c.oid) from pg_constraint c
                               join pg_class t on t.oid = c.conrelid
@@ -121,6 +123,8 @@ class MigrationsIT {
                                and c.contype in ('p', 'u', 'f', 'c')
                              order by c.contype, c.conname"""))
                     .containsExactly(
+                            "CHECK ((attempts >= 0))",
+                            "CHECK (((failed_at IS NULL) OR (published_at IS NULL)))",
                             "CHECK ((traceparent ~ '^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$'::text))",
                             "FOREIGN KEY (transaction_id) REFERENCES ingestion.canonical_transaction(id)",
                             "PRIMARY KEY (id)",
@@ -128,10 +132,10 @@ class MigrationsIT {
                             "UNIQUE (transaction_id)");
             assertThat(database.asAdmin(
                             "select indexdef from pg_indexes where schemaname = 'ingestion' and indexname = 'outbox_pending_ix'"))
-                    .singleElement().asString().endsWith("(id) WHERE (published_at IS NULL)");
+                    .singleElement().asString().endsWith("(id) WHERE ((published_at IS NULL) AND (failed_at IS NULL))");
             assertThat(database.asAdmin("select version from ingestion.flyway_schema_history"
                             + " where version is not null order by installed_rank"))
-                    .containsExactly("1", "2");
+                    .containsExactly("1", "2", "3");
         }
     }
 
@@ -185,7 +189,7 @@ class MigrationsIT {
     @Test
     void aDatabaseSeededUnderDemoStillStartsWithoutTheProfile() throws Exception {
         IngestionDatabase database = IngestionDatabase.fresh();
-        try (ConfigurableApplicationContext ignored = start(database, "demo")) {
+        try (var _ = start(database, "demo")) {
             // Seeds the registry and records the repeatable migration as applied.
         }
 

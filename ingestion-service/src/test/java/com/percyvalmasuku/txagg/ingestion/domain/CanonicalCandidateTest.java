@@ -141,7 +141,8 @@ class CanonicalCandidateTest {
 
     @ParameterizedTest
     @NullAndEmptySource
-    @ValueSource(strings = {"ZZZ", "zar", "ZA", "RAND", "Z1R"})
+    // XXX, XTS, XAU and XDR are ISO 4217 codes, but not currencies an amount can be paid in.
+    @ValueSource(strings = {"ZZZ", "zar", "ZA", "RAND", "Z1R", "XXX", "XTS", "XAU", "XDR"})
     void unknownCurrencyIsRejected(String currency) {
         CanonicalCandidate candidate = new CanonicalCandidate(
                 "C-1", "1", currency, Direction.DEBIT, "2026-11-16T08:30:00Z", null, "x", null, null);

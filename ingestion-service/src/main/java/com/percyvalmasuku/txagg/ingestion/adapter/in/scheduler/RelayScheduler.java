@@ -26,8 +26,10 @@ public class RelayScheduler {
         try {
             relay.publishBatch();
         } catch (RuntimeException e) {
-            log.atWarn().log("Outbox batch failed ({}); its rows stay pending for the next batch",
-                    e.getClass().getSimpleName());
+            // Types only: an exception message may carry event data (NFR5).
+            Throwable cause = e.getCause() == null ? e : e.getCause();
+            log.atWarn().log("Outbox batch failed ({}, caused by {}); its rows stay pending for the next batch",
+                    e.getClass().getSimpleName(), cause.getClass().getSimpleName());
         }
     }
 }

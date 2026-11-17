@@ -40,6 +40,18 @@
   summary: `OutboxRelayIT.unreachableBrokerWithNoMetadataFailsTheBatchWithinTheSendTimeout` can hang the CI integration step (flaky; found in Story 1.8 CI run 44093166667, attempt 1).
   evidence: With `txagg.kafka.bootstrap-servers=localhost:9` the `txagg-ingestion-health` AdminClient rebootstraps in a tight loop (~15,000 "Rebootstrapping with Cluster(... localhost:9 ...)" log lines in 23 s); the job log went silent at 13:32:47 and the step ran 26+ min against a normal ~4.5 min until cancelled. Same code passed in runs 44087490481 and 44089899943. Fix candidates: give the health AdminClient `reconnect.backoff.ms`/`retry.backoff.ms` (or close it with a short timeout) so an unreachable broker neither floods logs nor blocks context close; add a JUnit `@Timeout` to the test so a hang fails fast.
 
+## Deferred from: code review of epic-1-context (ingestion-service group) (2026-11-17)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-5-every-stored-transaction-is-published-and-nothing-else.md`
+  summary: No metrics for the ingestion pipeline: no gauge of pending outbox rows or oldest pending age, and no counters for stored, rejected or failed units, relay failures or lease losses (medium).
+  evidence: `management.otlp.metrics` export is configured but nothing registers a meter. A stalled relay or poller shows up only as WARN log lines, and round totals only at DEBUG. Belongs with Epic 7 observability.
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-5-every-stored-transaction-is-published-and-nothing-else.md`
+  summary: Published outbox rows are never deleted, so the `outbox` table grows without bound (medium over time).
+  evidence: `V2__outbox.sql` has a partial index on pending rows only. No retention job exists and none is documented. Needs a retention window and a purge (scheduled delete of `published_at < now() - interval`).
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-3-source-records-are-stored-once-each-whatever-the-source.md`
+  summary: A local timestamp in a DST overlap or gap is silently resolved (`LocalDateTime.atZone`), although the `CanonicalCandidate` javadoc says "read unambiguously" (medium, not reachable yet).
+  evidence: `CanonicalCandidate.readInstant` line 163. The card adapter passes `localZone = null`, so Epic 1 never reaches this. The first source with local times (EFT/POS, Epic 2) will. Reject when `zone.getRules().getValidOffsets(ldt).size() != 1`, or document the chosen resolution.
+
 ## Deferred from: code review of epic-1-context (query-api group) (2026-11-17)
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-6-ingested-transactions-appear-in-the-read-model.md`

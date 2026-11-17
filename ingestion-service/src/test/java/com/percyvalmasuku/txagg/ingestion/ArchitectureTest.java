@@ -46,7 +46,7 @@ class ArchitectureTest {
                 ArchitectureRules::coreIsFreeOfInfrastructureLibraries,
                 ArchitectureRules::coreUsesNoFloatingPoint,
                 ArchitectureRules::onlyConfigReadsTheSystemClock,
-                ArchitectureRules::onlyMessagingProduces);
+                ArchitectureRules::onlyTheRelayProduces);
     }
 
     @ParameterizedTest
@@ -74,28 +74,28 @@ class ArchitectureTest {
     void layerRuleFailsOnForbiddenDependencies() {
         List<String> violations = violations(ArchitectureRules.layerDependencies(FIXTURE));
 
-        assertThat(violations).anyMatch(violation("domain.DomainUsesApplication", "application.SomePort"));
         assertThat(violations)
-                .anyMatch(violation("application.ApplicationUsesAdapter", "adapter.out.OutboundImplementsPort"));
-        assertThat(violations).anyMatch(violation("application.ApplicationUsesInbound", "adapter.in.SomeListener"));
-        assertThat(violations).anyMatch(violation("adapter.in.InboundUsesOutbound", "adapter.out.OutboundImplementsPort"));
-        assertThat(violations).anyMatch(violation("adapter.in.InboundUsesConfig", "config.SomeConfig"));
-        assertThat(violations).anyMatch(violation("domain.DomainUsesContracts", CONTRACTS_FIXTURE + ".ContractStub"));
-        assertThat(violations)
-                .anyMatch(violation("application.ApplicationUsesContracts", CONTRACTS_FIXTURE + ".ContractStub"));
-        assertThat(violations).noneMatch(originatesIn("adapter.out.OutboundImplementsPort"));
-        assertThat(violations).noneMatch(originatesIn("adapter.out.OutboundUsesContracts"));
+                .anyMatch(violation("domain.DomainUsesApplication", "application.SomePort"))
+                .anyMatch(violation("application.ApplicationUsesAdapter", "adapter.out.OutboundImplementsPort"))
+                .anyMatch(violation("application.ApplicationUsesInbound", "adapter.in.SomeListener"))
+                .anyMatch(violation("adapter.in.InboundUsesOutbound", "adapter.out.OutboundImplementsPort"))
+                .anyMatch(violation("adapter.in.InboundUsesConfig", "config.SomeConfig"))
+                .anyMatch(violation("domain.DomainUsesContracts", CONTRACTS_FIXTURE + ".ContractStub"))
+                .anyMatch(violation("application.ApplicationUsesContracts", CONTRACTS_FIXTURE + ".ContractStub"))
+                .noneMatch(originatesIn("adapter.out.OutboundImplementsPort"))
+                .noneMatch(originatesIn("adapter.out.OutboundUsesContracts"));
     }
 
     @Test
     void layerMembershipRuleFailsOutsideTheFiveLayers() {
         List<String> violations = violations(ArchitectureRules.everyClassLivesInALayer(FIXTURE));
 
-        assertThat(violations).anyMatch(mentions("util.StrayHelper"));
-        assertThat(violations).anyMatch(mentions("RootPackageHelper"));
-        assertThat(violations).noneMatch(originatesIn("FixtureApplication"));
-        assertThat(violations).noneMatch(originatesIn("domain.DomainUsesDouble"));
-        assertThat(violations).hasSize(2);
+        assertThat(violations)
+                .anyMatch(mentions("util.StrayHelper"))
+                .anyMatch(mentions("RootPackageHelper"))
+                .noneMatch(originatesIn("FixtureApplication"))
+                .noneMatch(originatesIn("domain.DomainUsesDouble"))
+                .hasSize(2);
     }
 
     @Test
@@ -103,8 +103,8 @@ class ArchitectureTest {
         List<String> violations = violations(ArchitectureRules.domainIsFreeOfSpring(FIXTURE));
 
         assertThat(violations)
-                .anyMatch(violation("domain.DomainUsesSpringStereotype", "org.springframework.stereotype.Component"));
-        assertThat(violations).noneMatch(originatesIn("application.ApplicationUsesSpringStereotype"));
+                .anyMatch(violation("domain.DomainUsesSpringStereotype", "org.springframework.stereotype.Component"))
+                .noneMatch(originatesIn("application.ApplicationUsesSpringStereotype"));
     }
 
     @Test
@@ -112,30 +112,28 @@ class ArchitectureTest {
         List<String> violations =
                 violations(ArchitectureRules.coreIsFreeOfInfrastructureLibraries(FIXTURE));
 
-        assertThat(violations).anyMatch(violation("domain.DomainUsesJdbc", "java.sql.Connection"));
-        assertThat(violations).anyMatch(violation("domain.DomainUsesDataSource", "javax.sql.DataSource"));
-        assertThat(violations).anyMatch(violation("domain.DomainUsesSpringWeb", "org.springframework.http."));
         assertThat(violations)
-                .anyMatch(violation("application.ApplicationUsesSpringWebClient", "org.springframework.web."));
-        assertThat(violations)
-                .anyMatch(violation("application.ApplicationUsesSpringKafka", "org.springframework.kafka."));
-        assertThat(violations).anyMatch(violation("application.ApplicationUsesKafkaClients", "org.apache.kafka."));
-        assertThat(violations).anyMatch(violation("application.ApplicationUsesSpringJdbc", "org.springframework.jdbc."));
-        assertThat(violations).noneMatch(originatesIn("adapter.out.OutboundUsesJdbc"));
+                .anyMatch(violation("domain.DomainUsesJdbc", "java.sql.Connection"))
+                .anyMatch(violation("domain.DomainUsesDataSource", "javax.sql.DataSource"))
+                .anyMatch(violation("domain.DomainUsesSpringWeb", "org.springframework.http."))
+                .anyMatch(violation("application.ApplicationUsesSpringWebClient", "org.springframework.web."))
+                .anyMatch(violation("application.ApplicationUsesSpringKafka", "org.springframework.kafka."))
+                .anyMatch(violation("application.ApplicationUsesKafkaClients", "org.apache.kafka."))
+                .anyMatch(violation("application.ApplicationUsesSpringJdbc", "org.springframework.jdbc."))
+                .noneMatch(originatesIn("adapter.out.OutboundUsesJdbc"));
     }
 
     @Test
     void floatingPointRuleFailsOnFloatAndDouble() {
         List<String> violations = violations(ArchitectureRules.coreUsesNoFloatingPoint(FIXTURE));
 
-        assertThat(violations).anyMatch(violation("domain.DomainUsesDouble", "double in field amount"));
-        assertThat(violations).anyMatch(violation("domain.DomainUsesFloat", "float in return type"));
-        assertThat(violations).anyMatch(violation("application.ApplicationUsesBoxedDouble", "java.lang.Double"));
         assertThat(violations)
-                .anyMatch(violation("application.ApplicationCallsDoubleValue", "java.math.BigDecimal.doubleValue()"));
-        assertThat(violations)
-                .anyMatch(violation("domain.DomainConstructsBigDecimalFromDouble", "java.math.BigDecimal.<init>(double)"));
-        assertThat(violations).noneMatch(originatesIn("domain.DomainUsesInjectedClock"));
+                .anyMatch(violation("domain.DomainUsesDouble", "double in field amount"))
+                .anyMatch(violation("domain.DomainUsesFloat", "float in return type"))
+                .anyMatch(violation("application.ApplicationUsesBoxedDouble", "java.lang.Double"))
+                .anyMatch(violation("application.ApplicationCallsDoubleValue", "java.math.BigDecimal.doubleValue()"))
+                .anyMatch(violation("domain.DomainConstructsBigDecimalFromDouble", "java.math.BigDecimal.<init>(double)"))
+                .noneMatch(originatesIn("domain.DomainUsesInjectedClock"));
     }
 
     @ParameterizedTest
@@ -161,9 +159,10 @@ class ArchitectureTest {
     void clockRuleAllowsAnInjectedClockNanoTimeAndConfig() {
         List<String> violations = violations(ArchitectureRules.onlyConfigReadsTheSystemClock(FIXTURE));
 
-        assertThat(violations).noneMatch(mentions("domain.DomainUsesInjectedClock"));
-        assertThat(violations).noneMatch(mentions("adapter.out.OutboundMeasuresElapsedTime"));
-        assertThat(violations).noneMatch(mentions("config.ConfigReadsSystemClock"));
+        assertThat(violations)
+                .noneMatch(mentions("domain.DomainUsesInjectedClock"))
+                .noneMatch(mentions("adapter.out.OutboundMeasuresElapsedTime"))
+                .noneMatch(mentions("config.ConfigReadsSystemClock"));
     }
 
     @ParameterizedTest
@@ -171,20 +170,21 @@ class ArchitectureTest {
         "adapter.out.persistence.PersistenceSendsWithKafkaTemplate | org.springframework.kafka.core.KafkaTemplate.send",
         "adapter.in.InboundSendsWithProducer                       | org.apache.kafka.clients.producer.Producer.send",
         "config.ConfigConstructsKafkaProducer                      | org.apache.kafka.clients.producer.KafkaProducer.<init>",
-        "config.ConfigCreatesProducer                              | org.springframework.kafka.core.ProducerFactory.createProducer"
+        "config.ConfigCreatesProducer                              | org.springframework.kafka.core.ProducerFactory.createProducer",
+        "adapter.out.messaging.MessagingSendsBesideTheRelay        | org.springframework.kafka.core.KafkaOperations.send"
     })
-    void producerRuleFailsOnEachWayOfProducingOutsideMessaging(String fixtureClass, String access) {
-        List<String> violations = violations(ArchitectureRules.onlyMessagingProduces(FIXTURE));
+    void producerRuleFailsOnEachWayOfProducingOutsideTheRelay(String fixtureClass, String access) {
+        List<String> violations = violations(ArchitectureRules.onlyTheRelayProduces(FIXTURE));
 
         assertThat(violations).anyMatch(violation(fixtureClass, access));
     }
 
     @Test
     void producerRuleAllowsTheRelayAndWiringATemplate() {
-        List<String> violations = violations(ArchitectureRules.onlyMessagingProduces(FIXTURE));
+        List<String> violations = violations(ArchitectureRules.onlyTheRelayProduces(FIXTURE));
 
         assertThat(violations)
-                .noneMatch(mentions("adapter.out.messaging.SomeRelay"))
+                .noneMatch(mentions("adapter.out.messaging.KafkaOutboxRelay"))
                 .noneMatch(mentions("config.ConfigWiresKafkaTemplate"));
     }
 

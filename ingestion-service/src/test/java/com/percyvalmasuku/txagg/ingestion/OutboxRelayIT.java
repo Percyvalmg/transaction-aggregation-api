@@ -14,7 +14,6 @@ import com.percyvalmasuku.txagg.ingestion.domain.Source;
 import io.apicurio.registry.serde.avro.AvroKafkaDeserializer;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Span;
-import io.opentelemetry.context.Scope;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -93,12 +92,17 @@ class OutboxRelayIT {
     }
 
     private static ConfigurableApplicationContext start(boolean relayScheduled) {
+        return start(relayScheduled, Map.of());
+    }
+
+    private static ConfigurableApplicationContext start(boolean relayScheduled, Map<String, Object> extra) {
         Map<String, Object> properties = new HashMap<>(DATABASE.properties());
         properties.put("txagg.kafka.bootstrap-servers", KAFKA.getBootstrapServers());
         properties.put("txagg.registry.url", registryUrl());
         properties.put("spring.kafka.admin.auto-create", true);
         properties.put("txagg.outbox.relay.enabled", relayScheduled);
         properties.put("txagg.outbox.send-timeout", SEND_TIMEOUT.toSeconds() + "s");
+        properties.putAll(extra);
         return new SpringApplicationBuilder(IngestionServiceApplication.class)
                 .web(WebApplicationType.NONE)
                 .run(IngestionDatabase.arguments(properties));
@@ -113,30 +117,38 @@ class OutboxRelayIT {
         }
     }
 
+    private static final String DESCRIPTION = "Synthetic purchase";
+
     /** Stores one page of {@code count} new card transactions of this test's customer. */
     private void storePage(ConfigurableApplicationContext context, int count) {
+        storePage(context, IntStream.range(0, count).mapToObj(_ -> DESCRIPTION).toList());
+    }
+
+    /** Stores one page of new card transactions of this test's customer, one per description. */
+    private void storePage(ConfigurableApplicationContext context, List<String> descriptions) {
         IngestionStore store = context.getBean(IngestionStore.class);
         UUID holder = UUID.randomUUID();
         assertThat(store.claim(Source.CARD, customer, holder, NOW, NOW.plus(LEASE))).isPresent();
-        List<CanonicalTransaction> page = IntStream.range(0, count)
+        List<CanonicalTransaction> page = IntStream.range(0, descriptions.size())
                 .mapToObj(i -> new CanonicalTransaction(
                         Source.CARD, customer + "-" + i, customer, new BigDecimal("12.34"), "ZAR", Direction.DEBIT,
-                        Instant.parse("2026-11-15T22:30:00.123Z"), "Synthetic purchase", "0742", "****1234"))
+                        Instant.parse("2026-11-15T22:30:00.123Z"), descriptions.get(i), "0742", "****1234"))
                 .toList();
         store.storePage(Source.CARD, customer, holder, Optional.empty(), "1:0", page, NOW, NOW.plus(LEASE));
         store.release(Source.CARD, customer, holder);
     }
 
-    /** Outbox rows in id order: id, event id, transaction id, traceparent, published. */
+    /** Outbox rows in id order: id, event id, transaction id, traceparent, published, attempts, parked. */
     private static List<OutboxRow> outbox() throws Exception {
         return DATABASE.asAdmin("""
                         select id || ',' || event_id || ',' || transaction_id || ',' || coalesce(traceparent, '')
-                               || ',' || (published_at is not null)
+                               || ',' || (published_at is not null) || ',' || attempts || ',' || (failed_at is not null)
                           from ingestion.outbox order by id""")
                 .stream()
                 .map(line -> line.split(",", -1))
                 .map(parts -> new OutboxRow(Long.parseLong(parts[0]), parts[1], parts[2],
-                        parts[3].isEmpty() ? null : parts[3], parts[4].equals("true")))
+                        parts[3].isEmpty() ? null : parts[3], parts[4].equals("true"),
+                        Integer.parseInt(parts[5]), parts[6].equals("true")))
                 .toList();
     }
 
@@ -144,7 +156,9 @@ class OutboxRelayIT {
         return outbox().stream().filter(row -> !row.published()).count();
     }
 
-    private record OutboxRow(long id, String eventId, String transactionId, String traceparent, boolean published) {}
+    private record OutboxRow(
+            long id, String eventId, String transactionId, String traceparent, boolean published,
+            int attempts, boolean parked) {}
 
     /** Every record on the topic, from the beginning to the current end of each partition. */
     private static <V> List<ConsumerRecord<String, V>> topic(Deserializer<V> values) {
@@ -217,11 +231,18 @@ class OutboxRelayIT {
             assertThat(row.traceparent()).isNotNull();
             assertThat(header(event, "traceparent")).isEqualTo(row.traceparent());
             assertThat(event.value().getOccurredAt()).isEqualTo(NOW);
-            assertThat(event.value().getTransaction().getTransactionId()).isEqualTo(row.transactionId());
-            assertThat(event.value().getTransaction().getCustomerId()).isEqualTo(customer.toString());
-            assertThat(event.value().getTransaction().getAmount()).isEqualTo(new BigDecimal("12.3400"));
-            assertThat(event.value().getTransaction().getTransactedAt()).isEqualTo(Instant.parse("2026-11-15T22:30:00.123Z"));
+            assertCarriesTheStoredTransaction(event.value().getTransaction(), row);
         }
+        // Each row's own source transaction id, read back from the stored transaction it joins.
+        Map<String, String> sourceTxnIdOf = DATABASE.asAdmin("""
+                        select id || ',' || source_txn_id from ingestion.canonical_transaction
+                         where customer_id = '%s'""".formatted(customer)).stream()
+                .map(line -> line.split(",", 2))
+                .collect(Collectors.toMap(parts -> parts[0], parts -> parts[1]));
+        assertThat(events).allSatisfy(event -> assertThat(event.value().getTransaction().getSourceTxnId())
+                .isEqualTo(sourceTxnIdOf.get(event.value().getTransaction().getTransactionId())));
+        assertThat(events).extracting(event -> event.value().getTransaction().getSourceTxnId())
+                .containsExactlyInAnyOrder(customer + "-0", customer + "-1", customer + "-2");
 
         // The schema id travels in the value (magic byte 0, then the id), not in headers.
         List<ConsumerRecord<String, byte[]>> raw = topic(new ByteArrayDeserializer()).stream()
@@ -272,6 +293,21 @@ class OutboxRelayIT {
         }
     }
 
+    /** Every field of the published transaction is the stored one (Story 1.5: the relay maps them all). */
+    private void assertCarriesTheStoredTransaction(
+            com.percyvalmasuku.txagg.contracts.events.CanonicalTransaction transaction, OutboxRow row) {
+        assertThat(transaction.getTransactionId()).isEqualTo(row.transactionId());
+        assertThat(transaction.getCustomerId()).isEqualTo(customer.toString());
+        assertThat(transaction.getSource()).isEqualTo(com.percyvalmasuku.txagg.contracts.events.Source.CARD);
+        assertThat(transaction.getAmount()).isEqualTo(new BigDecimal("12.3400"));
+        assertThat(transaction.getCurrency()).isEqualTo("ZAR");
+        assertThat(transaction.getDirection()).isEqualTo(com.percyvalmasuku.txagg.contracts.events.Direction.DEBIT);
+        assertThat(transaction.getTransactedAt()).isEqualTo(Instant.parse("2026-11-15T22:30:00.123Z"));
+        assertThat(transaction.getDescription()).isEqualTo(DESCRIPTION);
+        assertThat(transaction.getMcc()).isEqualTo("0742");
+        assertThat(transaction.getMaskedCardRef()).isEqualTo("****1234");
+    }
+
     private static List<Long> outboxIds(long from, long to) {
         return LongStream.rangeClosed(from, to).boxed().toList();
     }
@@ -295,6 +331,7 @@ class OutboxRelayIT {
                 assertThat(Duration.ofNanos(System.nanoTime() - started))
                         .isLessThan(SEND_TIMEOUT.plusSeconds(5));
                 assertThat(pending()).as("rolled back, rows pending").isEqualTo(5);
+                assertThat(outbox()).as("an outage is no row's fault").allMatch(row -> row.attempts() == 0);
             } finally {
                 DockerClientFactory.instance().client().unpauseContainerCmd(kafka).exec();
             }
@@ -360,6 +397,29 @@ class OutboxRelayIT {
         // Stored outside a span: no traceparent on the row, so none on the record.
         assertThat(rows).allSatisfy(row -> assertThat(row.traceparent()).isNull());
         assertThat(customersEvents).allSatisfy(event -> assertThat(header(event, "traceparent")).isNull());
+    }
+
+    @Test
+    void aRowTheBrokerRefusesIsParkedAfterMaxAttemptsAndTheRowsBehindItArePublished() throws Exception {
+        try (ConfigurableApplicationContext context = start(false, Map.of("txagg.outbox.max-attempts", 2))) {
+            OutboxRelay relay = context.getBean(OutboxRelay.class);
+            // Past the producer's max.request.size (1 MiB by default): the broker can never take it.
+            storePage(context, List.of(DESCRIPTION, "x".repeat(2 * 1024 * 1024), DESCRIPTION));
+
+            assertThatThrownBy(relay::publishBatch).isInstanceOf(RuntimeException.class);
+            assertThat(outbox()).extracting(OutboxRow::attempts).containsExactly(0, 1, 0);
+            assertThat(outbox()).noneMatch(OutboxRow::parked);
+
+            assertThatThrownBy(relay::publishBatch).isInstanceOf(RuntimeException.class);
+            assertThat(outbox()).extracting(OutboxRow::parked).containsExactly(false, true, false);
+
+            assertThat(relay.publishBatch()).as("the rows behind the parked one").isEqualTo(2);
+            assertThat(relay.publishBatch()).isZero();
+            List<OutboxRow> rows = outbox();
+            assertThat(rows).extracting(OutboxRow::published).containsExactly(true, false, true);
+            assertThat(rows.get(1).attempts()).isEqualTo(2);
+            assertThat(eventsWithIds(List.of(rows.get(1).eventId()))).as("never sent").isEmpty();
+        }
     }
 
     @Test
