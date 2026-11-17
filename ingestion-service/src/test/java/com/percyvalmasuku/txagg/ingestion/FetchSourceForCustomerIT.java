@@ -114,7 +114,8 @@ class FetchSourceForCustomerIT extends SharedDatabaseContext {
     void theCardAdapterIsTheOnlyWiredSourceAndTheSchedulerIsOff() {
         assertThat(adapters).singleElement().isInstanceOf(CardTransactionSource.class)
                 .extracting(TransactionSource::source).isEqualTo(Source.CARD);
-        assertThatThrownBy(() -> wired.run(Source.EFT, UUID.randomUUID()))
+        UUID anyCustomer = UUID.randomUUID();
+        assertThatThrownBy(() -> wired.run(Source.EFT, anyCustomer))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(context.getBeansOfType(PollScheduler.class)).isEmpty();
         assertThat(context.getBeansOfType(PollRegisteredCustomers.class)).hasSize(1);
@@ -211,6 +212,7 @@ class FetchSourceForCustomerIT extends SharedDatabaseContext {
                 .orElseThrow(() -> new AssertionError("no log line for the rejected record"));
         assertThat(line.path("source").asString()).isEqualTo(fake.source().name());
         assertThat(line.path("customerId").asString()).isEqualTo(customer.toString());
+        assertThat(line.path("reason").asString()).isEqualTo("UNKNOWN_CURRENCY");
         assertThat(output.getAll()).doesNotContain(Records.SECRET_DESCRIPTION, Records.CARD_REF);
     }
 
@@ -253,7 +255,7 @@ class FetchSourceForCustomerIT extends SharedDatabaseContext {
             throws Exception {
         append(fake, 0, 3);
         UnitOutcome outcome;
-        try (FailingInsert ignored = FailingInsert.on(DATABASE, fake.source() + "-1")) {
+        try (var _ = FailingInsert.on(DATABASE, fake.source() + "-1")) {
             outcome = unit(fake).run(fake.source(), customer);
         }
 

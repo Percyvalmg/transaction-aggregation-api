@@ -101,7 +101,8 @@ public class IngestionConfig {
             Clock clock,
             OutboxProperties outbox) {
         return new KafkaOutboxRelay(
-                jdbc, transactionManager, outboxKafkaTemplate, clock, outbox.batchSize(), outbox.sendTimeout());
+                jdbc, transactionManager, outboxKafkaTemplate, clock, outbox.batchSize(), outbox.sendTimeout(),
+                outbox.maxAttempts());
     }
 
     /** The poll trigger; absent when {@code txagg.ingestion.scheduler.enabled=false}. */
