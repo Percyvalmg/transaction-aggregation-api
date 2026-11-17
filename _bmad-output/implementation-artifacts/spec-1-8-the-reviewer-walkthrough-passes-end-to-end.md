@@ -114,7 +114,7 @@ context:
 
 **Start-up times.**
 - Local (Apple silicon, 12 CPU, 8 GB Docker, images and Maven cache warm): fresh volume `up --build --wait` 47 s; `up --wait` on fresh volume 31 s; warm restart 27 s.
-- CI cold / warm: see below.
+- CI (GitHub Actions `ubuntu-latest`, run 44087490481, 2026-11-17): **cold 235 s** = Images 65 s (no image or BuildKit cache) + Start the stack 170 s (includes pulling the backing images) — target 10 min met. **Warm 123 s** (`down`, then `up --wait` on existing volumes) — target 2 min missed by 3 s. Keycloak is last both times (warm: started +0 s, healthy +122 s; every other service healthy by +112 s): `start-dev` re-augments on every start, competing for the runner's CPUs with five JVMs. Follow-up if the 2-minute target matters: a pre-built Keycloak image started with `start --optimized`.
 
 **Known issue (deferred-work 1.4), recorded in README:** after a mock restart the card cursor is ahead and regenerated records reuse ids, so new mock records are not ingested until the mock passes the old count. `down -v` avoids it.
 

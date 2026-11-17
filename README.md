@@ -21,8 +21,10 @@ port **8080**.
    cp .env.example .env && docker compose up --detach --wait
    ```
 
-   The first start builds the four application images in one shared build stage: expect
-   about 5 to 10 minutes on a laptop or a CI runner. Later starts, with the images built, take under a minute.
+   The first start downloads the images and builds the four application images in one shared
+   build stage: expect about 4 minutes on a fast connection (measured on a GitHub Actions runner),
+   and allow up to 10. Later starts, with the images built, take about 2 minutes on a CI runner and
+   under a minute on a recent laptop; Keycloak is the last service to report healthy.
 
 2. Get a token for the demo user `demo-spaza` from Keycloak (host port 8180). The password is
    `KEYCLOAK_DEMO_PASSWORD` from `.env`:
