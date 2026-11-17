@@ -18,7 +18,7 @@ import java.util.regex.Pattern;
  * @param currency ISO 4217 code, three upper-case letters
  * @param transactedAt the instant of the transaction, UTC
  * @param businessDate {@code transactedAt} in the business zone, by {@link BusinessDate#of}
- * @param mcc four digits, or null
+ * @param mcc merchant category code (ISO 18245), four digits; card only, otherwise null
  * @param maskedCardRef {@code ****1234}, or null
  * @param categoryCode null exactly when {@code status} is {@link CategorisationStatus#PENDING}
  * @param rulesetVersion the rule set that categorised it, or null

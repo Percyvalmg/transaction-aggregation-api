@@ -12,7 +12,7 @@ create table read_transaction (
     transacted_at         timestamptz   not null,
     business_date         date          not null,
     description           text          not null,
-    mcc                   char(4),
+    mcc                   char(4),       -- merchant category code (ISO 18245); card only
     masked_card_ref       text,
     category_code         text,
     categorisation_status text          not null,
