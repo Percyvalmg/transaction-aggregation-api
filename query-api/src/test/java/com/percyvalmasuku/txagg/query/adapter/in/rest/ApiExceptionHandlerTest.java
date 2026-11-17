@@ -64,7 +64,7 @@ class ApiExceptionHandlerTest {
     }
 
     @Test
-    void anUnexpectedExceptionIsAnInternalErrorWithTheFixedDetail() throws Exception {
+    void anUnexpectedExceptionIsAnInternalErrorWithTheFixedDetail() {
         ResponseEntity<Object> response = handler.unexpected(new IllegalStateException("secret value 42"), request);
 
         assertFixedProblem(response, ProblemCode.INTERNAL_ERROR);
@@ -72,7 +72,7 @@ class ApiExceptionHandlerTest {
     }
 
     @Test
-    void aDatabaseOutageIsServiceUnavailable() throws Exception {
+    void aDatabaseOutageIsServiceUnavailable() {
         assertFixedProblem(handler.unexpected(new CannotGetJdbcConnectionException("down"), request),
                 ProblemCode.SERVICE_UNAVAILABLE);
         assertFixedProblem(handler.unexpected(new DataAccessResourceFailureException("down"), request),

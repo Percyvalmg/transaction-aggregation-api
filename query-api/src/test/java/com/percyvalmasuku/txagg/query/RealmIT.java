@@ -126,8 +126,8 @@ class RealmIT {
                 .filter(declared -> declared.get("name").asString().equals("customer_id"))
                 .findFirst()
                 .orElseThrow();
-        assertThat(attribute.at("/permissions/edit").toString()).isEqualTo("[\"admin\"]");
-        assertThat(attribute.at("/permissions/view").toString()).isEqualTo("[\"admin\"]");
+        assertThat(attribute.at("/permissions/edit")).hasToString("[\"admin\"]");
+        assertThat(attribute.at("/permissions/view")).hasToString("[\"admin\"]");
     }
 
     @Test

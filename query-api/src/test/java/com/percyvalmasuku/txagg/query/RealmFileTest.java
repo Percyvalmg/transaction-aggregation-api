@@ -91,15 +91,15 @@ class RealmFileTest {
         JsonNode config = JsonMapper.shared().readTree(provider.at("/config/kc.user.profile.config/0").asString());
 
         JsonNode customerId = only(config.get("attributes"), "name", "customer_id");
-        assertThat(customerId.at("/permissions/edit").toString()).isEqualTo("[\"admin\"]");
-        assertThat(customerId.at("/permissions/view").toString()).isEqualTo("[\"admin\"]");
+        assertThat(customerId.at("/permissions/edit")).hasToString("[\"admin\"]");
+        assertThat(customerId.at("/permissions/view")).hasToString("[\"admin\"]");
     }
 
     @Test
     void clientGetsOnlyTheBasicScopeSoTokensCarryNoEmailNorName() {
         JsonNode client = only(REALM.get("clients"), "clientId", "txagg-cli");
 
-        assertThat(client.get("defaultClientScopes").toString()).isEqualTo("[\"basic\"]");
+        assertThat(client.get("defaultClientScopes")).hasToString("[\"basic\"]");
         assertThat(client.get("optionalClientScopes").isEmpty()).isTrue();
     }
 

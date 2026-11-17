@@ -50,7 +50,7 @@ public record PageCursor(Instant transactedAt, UUID id) {
                 throw invalid();
             }
             return new PageCursor(transactedAt, id);
-        } catch (IllegalArgumentException | DateTimeParseException e) {
+        } catch (IllegalArgumentException | DateTimeParseException _) {
             throw invalid();
         }
     }

@@ -58,7 +58,7 @@ public class OpenApiConfig {
                 .servers(List.of(new Server().url("http://localhost:8080").description("docker compose")))
                 .components(new Components().addSecuritySchemes(BEARER, new SecurityScheme()
                         .type(SecurityScheme.Type.HTTP)
-                        .scheme("bearer")
+                        .scheme(BEARER)
                         .bearerFormat("JWT")
                         .description("An access token from the txagg Keycloak realm with a customer_id claim.")))
                 .addSecurityItem(new SecurityRequirement().addList(BEARER));

@@ -22,7 +22,7 @@ public final class CurrentCustomer {
         try {
             UUID id = UUID.fromString(value);
             return id.toString().equalsIgnoreCase(value) ? Optional.of(id) : Optional.empty();
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             return Optional.empty();
         }
     }

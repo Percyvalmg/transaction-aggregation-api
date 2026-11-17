@@ -40,7 +40,8 @@ class PageCursorTest {
 
     @Test
     void refusesAnOverlongValueBeforeDecoding() {
-        assertThatThrownBy(() -> PageCursor.decode("A".repeat(200))).isInstanceOf(InvalidParameterException.class);
+        String overlong = "A".repeat(200);
+        assertThatThrownBy(() -> PageCursor.decode(overlong)).isInstanceOf(InvalidParameterException.class);
     }
 
     @ParameterizedTest

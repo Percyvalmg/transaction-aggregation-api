@@ -203,7 +203,7 @@ class TransactionsApiIT {
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(
                 type -> assertThat(type).startsWith("application/json"));
-        assertThat(json(response).toString()).isEqualTo("{\"items\":[],\"nextCursor\":null}");
+        assertThat(json(response)).hasToString("{\"items\":[],\"nextCursor\":null}");
     }
 
     // --- Authentication and authorisation ------------------------------------------------------

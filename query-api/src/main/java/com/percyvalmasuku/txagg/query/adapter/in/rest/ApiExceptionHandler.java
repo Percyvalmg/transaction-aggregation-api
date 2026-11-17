@@ -40,9 +40,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     /** Anything else is a failure of the service; security exceptions go back to Spring Security. */
     @ExceptionHandler(Exception.class)
-    ResponseEntity<Object> unexpected(Exception ex, WebRequest request) throws Exception {
-        if (ex instanceof AccessDeniedException || ex instanceof AuthenticationException) {
-            throw ex;
+    ResponseEntity<Object> unexpected(Exception ex, WebRequest request) {
+        if (ex instanceof AccessDeniedException denied) {
+            throw denied;
+        }
+        if (ex instanceof AuthenticationException unauthenticated) {
+            throw unauthenticated;
         }
         logFailure(ex);
         return problem(codeForUnexpected(ex), HttpHeaders.EMPTY, request);

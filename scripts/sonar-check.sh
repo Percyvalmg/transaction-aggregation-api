@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Local Sonar check to run before pushing a branch for a PR.
 #
-# SonarCloud's PR gate fails on any bug (reliability) or vulnerability
-# (security) in new code. This runs the same Java analyzers against a
-# throwaway local SonarQube so those issues show up before the push.
+# Runs the Java analyzers SonarCloud uses, with SonarCloud's default profile
+# (Sonar way comprehensive), against a throwaway local SonarQube, so the PR's
+# new issues show up before the push.
 #
 # Fails (exit 1) when the files changed against the base branch carry any
-# open BUG or VULNERABILITY. Code smells and security hotspots on those files
-# are listed but do not fail the check.
+# open issue: bug, vulnerability or code smell. Security hotspots on those
+# files are listed but do not fail the check.
 #
 # Usage: scripts/sonar-check.sh [base-ref]     (default base: origin/main)
 # Env:   SONAR_SKIP_BUILD=1  reuse compiled classes from a previous build
@@ -59,6 +59,11 @@ TOKEN=$(curl -s -u "$AUTH" -X POST "$HOST/api/user_tokens/generate" --data-urlen
 [ -n "$TOKEN" ] || { echo "sonar: could not create a token"; exit 2; }
 trap 'curl -s -u "$AUTH" -X POST "$HOST/api/user_tokens/revoke" --data-urlencode "name=$TOKEN_NAME" >/dev/null || true' EXIT
 
+# SonarCloud analyses Java with "Sonar way comprehensive"; the local default is
+# the smaller "Sonar way core", which misses most code smells.
+curl -s -u "$AUTH" -X POST "$HOST/api/qualityprofiles/set_default" \
+  --data-urlencode "language=java" --data-urlencode "qualityProfile=Sonar way comprehensive" >/dev/null
+
 GOALS="-DskipTests install"
 if [ "${SONAR_SKIP_BUILD:-0}" = "1" ]; then GOALS=""; fi
 echo "sonar: building and scanning"
@@ -106,8 +111,6 @@ hotspots = [h for h in fetch("/api/hotspots/search", "hotspots", project=key,
                              status="TO_REVIEW")
             if rel(h["component"]) in changed]
 
-blocking = [i for i in issues if i["type"] in ("BUG", "VULNERABILITY")]
-smells = [i for i in issues if i["type"] == "CODE_SMELL"]
 
 def show(title, rows, fmt):
     if rows:
@@ -115,16 +118,14 @@ def show(title, rows, fmt):
         for r in sorted(rows, key=lambda r: (rel(r["component"]), r.get("line", 0))):
             print("  " + fmt(r))
 
-show("BLOCKING bugs/vulnerabilities", blocking,
+show("BLOCKING issues", issues,
      lambda i: f'{i["type"]:<13} {i["severity"]:<8} {rel(i["component"])}:{i.get("line","")} {i["rule"]} {i["message"]}')
-show("Code smells (not blocking)", smells,
-     lambda i: f'{i["severity"]:<8} {rel(i["component"])}:{i.get("line","")} {i["rule"]} {i["message"]}')
 show("Security hotspots to review (not blocking)", hotspots,
      lambda h: f'{h["vulnerabilityProbability"]:<6} {rel(h["component"])}:{h.get("line","")} {h["ruleKey"]} {h["message"]}')
 
-print(f"\nsonar: {len(blocking)} blocking, {len(smells)} smells, {len(hotspots)} hotspots "
+print(f"\nsonar: {len(issues)} issues, {len(hotspots)} hotspots "
       f"on {len(changed)} changed files. Dashboard: {host}/dashboard?id={key}")
-sys.exit(1 if blocking else 0)
+sys.exit(1 if issues else 0)
 PY
 
 if [ "${SONAR_KEEP:-1}" = "0" ]; then docker rm -f "$CONTAINER" >/dev/null; fi

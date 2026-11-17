@@ -60,7 +60,7 @@ class ProblemTypesDocTest {
                     .filter(file -> {
                         try {
                             return SPELT_TYPE.matcher(Files.readString(file)).find();
-                        } catch (IOException e) {
+                        } catch (IOException _) {
                             return false;
                         }
                     })

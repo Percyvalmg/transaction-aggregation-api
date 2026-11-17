@@ -50,7 +50,7 @@ public class SecurityConfig {
     };
 
     @Bean
-    SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
+    SecurityFilterChain apiSecurity(HttpSecurity http) {
         AuthenticationEntryPoint entryPoint = (request, response, failure) -> {
             // No error description: it could repeat what the caller sent.
             response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
