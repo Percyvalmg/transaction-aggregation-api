@@ -4,10 +4,12 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.LongFunction;
+import java.util.stream.Collectors;
 
 /**
  * The card source's records, in memory and append-only: a record never moves and never disappears,
@@ -35,13 +37,26 @@ final class CardTransactionStore {
             List<CardTransaction> records = byCustomer.computeIfAbsent(customerId, id -> new ArrayList<>());
             List<CardTransaction> added = new ArrayList<>(count);
             for (int i = 0; i < count; i++) {
-                CardTransaction record = create.apply(++lastSequence);
-                records.add(record);
-                added.add(record);
+                CardTransaction created = create.apply(++lastSequence);
+                records.add(created);
+                added.add(created);
             }
             return List.copyOf(added);
         } finally {
             lock.writeLock().unlock();
+        }
+    }
+
+    /** The customers holding at least one record. */
+    Set<UUID> customers() {
+        lock.readLock().lock();
+        try {
+            return byCustomer.entrySet().stream()
+                    .filter(entry -> !entry.getValue().isEmpty())
+                    .map(Map.Entry::getKey)
+                    .collect(Collectors.toUnmodifiableSet());
+        } finally {
+            lock.readLock().unlock();
         }
     }
 

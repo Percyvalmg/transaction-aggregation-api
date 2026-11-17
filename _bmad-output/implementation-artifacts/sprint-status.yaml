@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 11-16-2026 18:29
-last_updated: 11-17-2026 09:54
+last_updated: 11-17-2026 16:25
 project: transaction-aggregation-api
 project_key: NOKEY
 tracking_system: file-system
@@ -43,7 +43,7 @@ development_status:
   1-5-every-stored-transaction-is-published-and-nothing-else: review
   1-6-ingested-transactions-appear-in-the-read-model: review
   1-7-a-customer-lists-their-own-transactions-with-a-token: review
-  1-8-the-reviewer-walkthrough-passes-end-to-end: backlog
+  1-8-the-reviewer-walkthrough-passes-end-to-end: review
   epic-1-retrospective: optional
 
   epic-2: backlog

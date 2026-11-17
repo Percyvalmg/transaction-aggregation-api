@@ -4,6 +4,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-1-system-starts-with-one-command.md`
   summary: Kafka and the schema registry have no volume, so `docker compose down` loses topics, offsets and schemas while PostgreSQL keeps its rows.
   evidence: `compose.yaml` declares only `postgres-data`. Harmless while nothing is stored; Story 1.8 requires a restart on existing volumes, and the registry needs a persistent storage variant.
+  resolution: Closed by Story 1.8. Kafka and Keycloak have named volumes; Apicurio Registry uses SQL storage in PostgreSQL (`registry` role and schema). CI restarts on existing volumes and checks topic, realm and schema survive.
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-2-source-contracts-and-the-card-mock.md`
   summary: The CASH_VOUCHER description types `value` as a JSON number with `multipleOf: 0.01`, which a float-based validator may reject for valid amounts such as `19.99` (medium, unverified).
   evidence: Settle it in Story 2.2 by validating mock responses with values like `0.07` and `19.99` through the Atlassian validator; if they fail, drop `multipleOf` or switch to a pattern-checked decimal string.
@@ -11,13 +12,16 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-3-source-records-are-stored-once-each-whatever-the-source.md`
   summary: No automated check that the packaged ingestion-service under compose registers the three fixture customers (demo seed found inside the Boot jar).
   evidence: Medium, unverified as a regression risk. MigrationsIT runs from exploded classes and SmokeIT checks only health; the Boot-jar scan was confirmed by a manual compose run on 2026-11-16. An e2e assertion on `ingestion.customer_registry` (or an ingestion e2e in Story 1.4/1.6) would settle it.
+  resolution: Closed by Story 1.8. `DemoCustomersIT` reads `ingestion.customer_registry` of the running compose stack and compares it with the fixture, the realm and the mock.
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-4-card-transactions-are-collected-on-a-schedule.md`
   summary: A card cursor ahead of the source (mock-sources restarted and re-seeded, so fewer records than the stored cursor position) silently skips the next records until the source grows past it (medium, unverified).
   evidence: `CardTransactionSource.fetchPage` returns an empty page when `content.size() <= position` and ignores `totalElements`. The card contract promises append-only arrival order, so only the in-memory mock breaks it on restart. Settle by restarting `mock-sources` under compose after a poll, emitting records, and checking whether they are stored; if not, give the mock persistent or restart-stable records, or detect `totalElements` below the cursor.
+  resolution: Still open; recorded as a known issue in the README by Story 1.8 (`docker compose down -v` avoids it). The e2e suite starts on an empty volume, so it is not exercised there.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-5-every-stored-transaction-is-published-and-nothing-else.md`
   summary: Prove that each service's `main` sets `org.apache.avro.SERIALIZABLE_PACKAGES`; tests start contexts without `main` and inherit the property from surefire/failsafe.
   evidence: Deleting the `setProperty` line in any `main` leaves every test green; a deployed consumer would then fail to instantiate `TransactionIngested`. Close it when the first consumer (Story 1.6 / Epic 3) lands, e.g. an e2e check against the running container.
+  resolution: Partly closed by Story 1.8 for `query-api`, the first consumer: `WalkthroughIT` sees events deserialised into the read model of the packaged container. `ingestion-service` only serialises; `categoriser-service` has no consumer yet (Epic 3).
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-6-ingested-transactions-appear-in-the-read-model.md`
   summary: A non-default `txagg.business-zone` is never shown to reach the stored `business_date` (medium).
@@ -25,9 +29,13 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-6-ingested-transactions-appear-in-the-read-model.md`
   summary: After a registry restart, query-api dead-letters every not-yet-consumed record whose schema id it has not cached (registry answers 404) (medium).
   evidence: The compose registry keeps schemas in memory (see the Story 1.1 entry on missing Kafka/registry volumes) while Kafka keeps records; `ListenerFailures` rightly treats 404 as poison. Settle with persistent registry storage.
+  resolution: Closed by Story 1.8. The registry keeps its schemas in PostgreSQL, so a registry restart keeps every schema id.
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-6-ingested-transactions-appear-in-the-read-model.md`
   summary: When the dead-letter send fails (DLT with fewer partitions than the ingested topic, or registry down while an invalid event is dead-lettered), recovery repeats on every poll with no delay (medium).
   evidence: Poison records get `FixedBackOff(0, 0)` and the handler resets state on recovery failure, so the record is re-recovered at once; reached only by `TXAGG_KAFKA_PARTITIONS` drift between services or a registry outage during an invalid event. Needs a paced recovery-failure policy or a startup partition check.
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-6-ingested-transactions-appear-in-the-read-model.md`
   summary: The shared `ErrorHandlingDeserializer` means a categoriser listener with Spring Kafka's default error handler would log and skip undeserialisable records instead of dead-lettering them (medium).
   evidence: `txagg-kafka.properties` now wraps the value deserializer for every service; categoriser-service has no listener yet. Epic 3 must give its listener the same DLT/retry handler as query-api (AD-6).
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-5-every-stored-transaction-is-published-and-nothing-else.md`
+  summary: `OutboxRelayIT.unreachableBrokerWithNoMetadataFailsTheBatchWithinTheSendTimeout` can hang the CI integration step (flaky; found in Story 1.8 CI run 44093166667, attempt 1).
+  evidence: With `txagg.kafka.bootstrap-servers=localhost:9` the `txagg-ingestion-health` AdminClient rebootstraps in a tight loop (~15,000 "Rebootstrapping with Cluster(... localhost:9 ...)" log lines in 23 s); the job log went silent at 13:32:47 and the step ran 26+ min against a normal ~4.5 min until cancelled. Same code passed in runs 44087490481 and 44089899943. Fix candidates: give the health AdminClient `reconnect.backoff.ms`/`retry.backoff.ms` (or close it with a short timeout) so an unreachable broker neither floods logs nor blocks context close; add a JUnit `@Timeout` to the test so a hang fails fast.

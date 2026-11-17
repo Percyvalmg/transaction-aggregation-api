@@ -28,6 +28,7 @@ final class QueryDatabase {
                 .withEnv("INGESTION_DB_PASSWORD", UUID.randomUUID().toString())
                 .withEnv("CATEGORISER_DB_PASSWORD", UUID.randomUUID().toString())
                 .withEnv("QUERY_DB_PASSWORD", ownPassword)
+                .withEnv("REGISTRY_DB_PASSWORD", UUID.randomUUID().toString())
                 .withCopyFileToContainer(
                         MountableFile.forHostPath(ComposeFile.postgresInitScript(), 0755),
                         "/docker-entrypoint-initdb.d/01-roles-and-schemas.sh");

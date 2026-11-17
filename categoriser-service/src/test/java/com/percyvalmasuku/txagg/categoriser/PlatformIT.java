@@ -54,7 +54,7 @@ import tools.jackson.databind.json.JsonMapper;
 class PlatformIT {
 
     private static final String OWN_SCHEMA = "categoriser";
-    private static final List<String> ALL_SCHEMAS = List.of("ingestion", "categoriser", "query");
+    private static final List<String> ALL_SCHEMAS = List.of("ingestion", "categoriser", "query", "registry");
     private static final List<String> OTHER_SCHEMAS =
             ALL_SCHEMAS.stream().filter(schema -> !schema.equals(OWN_SCHEMA)).toList();
 
@@ -68,6 +68,7 @@ class PlatformIT {
             .withEnv("INGESTION_DB_PASSWORD", passwordFor("ingestion"))
             .withEnv("CATEGORISER_DB_PASSWORD", passwordFor("categoriser"))
             .withEnv("QUERY_DB_PASSWORD", passwordFor("query"))
+            .withEnv("REGISTRY_DB_PASSWORD", UUID.randomUUID().toString())
             .withCopyFileToContainer(
                     MountableFile.forHostPath(ComposeFile.postgresInitScript(), 0755),
                     "/docker-entrypoint-initdb.d/01-roles-and-schemas.sh");
@@ -122,9 +123,10 @@ class PlatformIT {
     void initScriptCreatesEachRoleAsOwnerOfItsSchema() throws Exception {
         List<String> owned = asAdmin(
                 "select n.nspname || ':' || r.rolname from pg_namespace n join pg_roles r on r.oid = n.nspowner"
-                        + " where n.nspname in ('ingestion', 'categoriser', 'query') order by 1");
+                        + " where n.nspname in ('ingestion', 'categoriser', 'query', 'registry') order by 1");
 
-        assertThat(owned).containsExactly("categoriser:categoriser", "ingestion:ingestion", "query:query");
+        assertThat(owned).containsExactly(
+                "categoriser:categoriser", "ingestion:ingestion", "query:query", "registry:registry");
     }
 
     @Test
