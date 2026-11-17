@@ -1,0 +1,5 @@
+# SonarQube's documented first-start login (admin/admin) for a throwaway local
+# container, committed literally in ca217e9 and moved into a variable after.
+ca217e9a6473ba1dd90c460933e4c2c2c8669e3c:scripts/sonar-check.sh:curl-auth-user:46
+ca217e9a6473ba1dd90c460933e4c2c2c8669e3c:scripts/sonar-check.sh:curl-auth-user:47
+ca217e9a6473ba1dd90c460933e4c2c2c8669e3c:scripts/sonar-check.sh:curl-auth-user:48
