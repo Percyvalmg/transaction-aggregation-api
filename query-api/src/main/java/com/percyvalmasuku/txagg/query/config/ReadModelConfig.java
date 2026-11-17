@@ -114,7 +114,8 @@ public class ReadModelConfig {
             deadLetters.accept(consumed, failure);
             // The key is the customer id; the value is never logged (NFR5).
             log.atWarn()
-                    .setMessage("Record sent to the dead-letter topic: " + ListenerFailures.reason(failure))
+                    .setMessage("Record sent to the dead-letter topic")
+                    .addKeyValue("reason", ListenerFailures.reason(failure))
                     .addKeyValue("customerId", consumed.key())
                     .addKeyValue("topic", consumed.topic())
                     .addKeyValue("partition", consumed.partition())

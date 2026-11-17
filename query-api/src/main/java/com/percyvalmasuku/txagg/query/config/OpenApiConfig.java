@@ -36,11 +36,12 @@ public class OpenApiConfig {
 
     /** The refusals every operation can answer, besides its own success. */
     private static final Map<String, String> PROBLEM_RESPONSES = new TreeMap<>(Map.of(
-            "400", "invalid-parameter or unsupported-api-version",
+            "400", "invalid-parameter, unsupported-api-version or bad-request",
             "401", "unauthenticated: no valid bearer token",
-            "403", "forbidden: the token has no customer_id claim holding a UUID",
+            "403", "forbidden: the token has no customer_id claim holding a lower-case UUID",
             "406", "not-acceptable",
-            "500", "internal-error"));
+            "500", "internal-error",
+            "503", "service-unavailable: the database or the token key set is out of reach; retry later"));
 
     /**
      * Bearer tokens on every operation, so Swagger UI's authorise control sends one; a fixed server,

@@ -36,6 +36,9 @@ import org.apache.kafka.common.header.Header;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -50,6 +53,7 @@ import tools.jackson.databind.json.JsonMapper;
  * the test publishes {@code TransactionIngested} events itself, as ingestion-service would, and
  * watches the read model and the dead-letter topic.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class ProjectionIT {
 
     private static final Duration PATIENCE = Duration.ofSeconds(60);
@@ -143,7 +147,8 @@ class ProjectionIT {
     }
 
     @Test
-    void eachIngestedTransactionOfADemoCustomerAppearsOncePendingWithItsSourceAmount() throws Exception {
+    void eachIngestedTransactionOfADemoCustomerAppearsOncePendingWithItsSourceAmount(CapturedOutput output)
+            throws Exception {
         UUID demo = demoCustomer();
         Map<UUID, BigDecimal> amounts = new LinkedHashMap<>();
         for (String amount : List.of("0.0001", "12.3400", "1234.5678", "999999999999999.9999", "50.0000")) {
@@ -174,6 +179,10 @@ class ProjectionIT {
                 .map(line -> line.split("="))
                 .collect(Collectors.toMap(parts -> UUID.fromString(parts[0]), parts -> new BigDecimal(parts[1])));
         assertThat(stored).isEqualTo(amounts);
+
+        // NFR5: the projection logs ids, never the description, amount or card reference.
+        assertThat(output.getAll()).contains(amounts.keySet().iterator().next().toString())
+                .doesNotContain("Synthetic purchase", "****1234", "1234.5678", "999999999999999.9999");
     }
 
     @Test
@@ -202,7 +211,8 @@ class ProjectionIT {
     }
 
     @Test
-    void undeserialisableAndInvalidRecordsAreDeadLetteredAndConsumptionContinues() throws Exception {
+    void undeserialisableAndInvalidRecordsAreDeadLetteredAndConsumptionContinues(CapturedOutput output)
+            throws Exception {
         String key = customer.toString();
         byte[] garbage = "not an Apicurio-framed Avro value".getBytes(StandardCharsets.UTF_8);
         List<RecordMetadata> sent = new ArrayList<>();
@@ -217,6 +227,13 @@ class ProjectionIT {
                 customer, UUID.randomUUID(), BigDecimal.TEN.setScale(4), Instant.parse("2026-11-16T10:00:00Z"));
         badCurrency.getTransaction().setCurrency("RAND");
         sent.add(Messaging.send(avro, key, badCurrency));
+        // Values the database would refuse: dead-lettered, not retried forever.
+        TransactionIngested nulDescription = Messaging.event(
+                customer, UUID.randomUUID(), BigDecimal.TEN.setScale(4), Instant.parse("2026-11-16T10:00:00Z"));
+        nulDescription.getTransaction().setDescription("Synthetic\u0000purchase");
+        sent.add(Messaging.send(avro, key, nulDescription));
+        sent.add(Messaging.send(avro, key, Messaging.event(
+                customer, UUID.randomUUID(), BigDecimal.TEN.setScale(4), Instant.parse("+300000-01-01T00:00:00Z"))));
         sent.add(Messaging.send(raw, key, null));
         UUID valid = UUID.randomUUID();
         Messaging.send(avro, key,
@@ -242,6 +259,10 @@ class ProjectionIT {
         assertThat(deadLetters.subList(1, deadLetters.size()))
                 .allSatisfy(dead -> assertThat(exceptions(dead)).contains("InvalidEventException"));
         assertThat(deadLetters.getLast().value()).as("a record with no value stays without one").isNull();
+
+        // NFR5: dead-letter lines name the reason and the record's place, never the value.
+        assertThat(output.getAll()).contains("Record sent to the dead-letter topic")
+                .doesNotContain("Synthetic purchase", "****1234", "RAND");
     }
 
     @Test

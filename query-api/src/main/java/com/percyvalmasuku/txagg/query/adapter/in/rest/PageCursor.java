@@ -1,5 +1,6 @@
 package com.percyvalmasuku.txagg.query.adapter.in.rest;
 
+import com.percyvalmasuku.txagg.query.domain.ReadTransaction;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -43,6 +44,10 @@ public record PageCursor(Instant transactedAt, UUID id) {
                 throw invalid();
             }
             Instant transactedAt = Instant.parse(plain.substring(0, separator));
+            // Outside what the read model can hold, no row is there and the database would refuse it.
+            if (transactedAt.isBefore(ReadTransaction.EARLIEST) || transactedAt.isAfter(ReadTransaction.LATEST)) {
+                throw invalid();
+            }
             String idText = plain.substring(separator + 1);
             UUID id = UUID.fromString(idText);
             // UUID.fromString accepts short forms such as 1-1-1-1-1; only the canonical one is written.
