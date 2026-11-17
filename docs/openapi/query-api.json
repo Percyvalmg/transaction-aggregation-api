@@ -1,0 +1,241 @@
+{
+  "openapi" : "3.1.0",
+  "info" : {
+    "title" : "Transaction Aggregation query-api",
+    "description" : "A customer's own transactions. Version through the API-Version request header (absent means 1). Errors are RFC 9457 problem details whose type is urn:txagg:problem:<code>, listed in docs/problem-types.md.",
+    "version" : "1"
+  },
+  "servers" : [ {
+    "url" : "http://localhost:8080",
+    "description" : "docker compose"
+  } ],
+  "security" : [ {
+    "bearer" : [ ]
+  } ],
+  "paths" : {
+    "/transactions" : {
+      "get" : {
+        "tags" : [ "Transactions" ],
+        "summary" : "List my transactions",
+        "description" : "Newest first, by transactedAt then id, both descending. Keyset pagination: follow nextCursor until it is null; rows ingested meanwhile neither repeat nor shift.",
+        "operationId" : "listTransactions",
+        "parameters" : [ {
+          "name" : "limit",
+          "in" : "query",
+          "description" : "Most transactions in the page.",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 50,
+            "maximum" : 200,
+            "minimum" : 1
+          }
+        }, {
+          "name" : "cursor",
+          "in" : "query",
+          "description" : "Opaque cursor from the previous page's nextCursor.",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "API-Version",
+          "in" : "header",
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "1" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TransactionPage"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "invalid-parameter or unsupported-api-version",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "unauthenticated: no valid bearer token",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "forbidden: the token has no customer_id claim holding a UUID",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "406" : {
+            "description" : "not-acceptable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "internal-error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components" : {
+    "schemas" : {
+      "CategoryView" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "code", "name" ]
+      },
+      "TransactionPage" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TransactionView"
+            }
+          },
+          "nextCursor" : {
+            "type" : [ "string", "null" ],
+            "description" : "Opaque; pass it as `cursor` for the next page. Null on the last page."
+          }
+        },
+        "required" : [ "items", "nextCursor" ]
+      },
+      "TransactionView" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "source" : {
+            "type" : "string",
+            "enum" : [ "CARD", "EFT", "CASH_VOUCHER", "POS" ]
+          },
+          "amount" : {
+            "type" : "string",
+            "format" : "decimal",
+            "example" : "150.00"
+          },
+          "currency" : {
+            "type" : "string",
+            "example" : "ZAR"
+          },
+          "direction" : {
+            "type" : "string",
+            "enum" : [ "CREDIT", "DEBIT" ]
+          },
+          "transactedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "example" : "2026-11-17T01:30:00+02:00"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "maskedCardRef" : {
+            "type" : [ "string", "null" ],
+            "example" : "****1234"
+          },
+          "categorisationStatus" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "CATEGORISED", "OVERRIDDEN" ]
+          },
+          "category" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/CategoryView"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "Null until the transaction is categorised."
+          },
+          "group" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/CategoryView"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "Null until the transaction is categorised."
+          }
+        },
+        "required" : [ "amount", "categorisationStatus", "category", "currency", "description", "direction", "group", "id", "maskedCardRef", "source", "transactedAt" ]
+      },
+      "Problem" : {
+        "type" : "object",
+        "description" : "RFC 9457 problem details. Codes are listed in docs/problem-types.md.",
+        "properties" : {
+          "type" : {
+            "type" : "string",
+            "description" : "urn:txagg:problem:<code>",
+            "example" : "urn:txagg:problem:invalid-parameter"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "detail" : {
+            "type" : "string",
+            "description" : "Fixed per code; never repeats a value the request sent."
+          },
+          "instance" : {
+            "type" : "string",
+            "description" : "The request path."
+          }
+        },
+        "required" : [ "detail", "status", "title", "type" ]
+      }
+    },
+    "securitySchemes" : {
+      "bearer" : {
+        "type" : "http",
+        "description" : "An access token from the txagg Keycloak realm with a customer_id claim.",
+        "scheme" : "bearer",
+        "bearerFormat" : "JWT"
+      }
+    }
+  }
+}

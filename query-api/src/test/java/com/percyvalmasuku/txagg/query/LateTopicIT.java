@@ -76,6 +76,9 @@ class LateTopicIT {
                             DATABASE.asAdmin("select count(*) from query.read_transaction where transaction_id = '"
                                     + transaction + "'"))
                     .containsExactly("1"));
+            // Stopped before the context closes: a probe of a server shutting down proves nothing.
+            probe.shutdown();
+            probe.awaitTermination(10, TimeUnit.SECONDS);
         } finally {
             probe.shutdownNow();
             probe.awaitTermination(10, TimeUnit.SECONDS);

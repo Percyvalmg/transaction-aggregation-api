@@ -72,12 +72,17 @@ jobs:
         run: docker compose build
 
       # Contract tests are *IT classes too: the card adapter's runs against the mock-sources image
-      # built by the step above, never a stub.
+      # built by the step above, never a stub. API tests (*ApiIT) have their own step below.
       - name: Integration and contract tests
-        run: ./mvnw -B -ntp verify -DskipUnitTests=true
+        run: >-
+          ./mvnw -B -ntp verify -DskipUnitTests=true
+          -Dit.test='*IT,!*ApiIT' -Dfailsafe.failIfNoSpecifiedTests=false
 
+      # Over HTTP with signed test tokens, no Keycloak. -am builds contracts, which query-api needs.
       - name: API tests
-        run: echo "No API tests yet; they arrive with Story 1.7."
+        run: >-
+          ./mvnw -B -ntp verify -pl query-api -am -DskipUnitTests=true
+          -Dit.test='*ApiIT' -Dfailsafe.failIfNoSpecifiedTests=false
 
       - name: Start the stack
         run: docker compose up --detach --wait --wait-timeout 300

@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,9 +20,9 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 
 /**
- * The read-model migration of Story 1.6, run by the service itself as the {@code query} role on the
+ * The read-model migrations of Stories 1.6 and 1.7, run by the service itself as the {@code query} role on the
  * compose image with the shared init script: {@code read_transaction} and nothing else, with the
- * constraints of the ingestion store mirrored. Kafka is not used: its address only satisfies the
+ * constraints of the ingestion store mirrored, and the list index. Kafka is not used: its address only satisfies the
  * placeholder, nothing is declared and the listener does not start.
  */
 class ReadModelMigrationIT {
@@ -97,10 +98,25 @@ class ReadModelMigrationIT {
                           join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
                          where i.indrelid = 'query.read_transaction'::regclass and i.indisprimary"""))
                 .containsExactly("transaction_id");
-        assertThat(DATABASE.asAdmin("select count(*) from pg_indexes where schemaname = 'query'"
-                        + " and tablename = 'read_transaction'"))
-                .as("the primary key only; listing indexes arrive with the endpoint")
-                .containsExactly("1");
+        assertThat(DATABASE.asAdmin("select indexname from pg_indexes where schemaname = 'query'"
+                        + " and tablename = 'read_transaction' order by 1"))
+                .as("the primary key and the list index of Story 1.7, nothing else")
+                .containsExactly("read_transaction_customer_list_idx", "read_transaction_pkey");
+    }
+
+    @Test
+    void listIndexServesTheKeysetOrderOfOneCustomer() throws Exception {
+        assertThat(DATABASE.asAdmin("select indexdef from pg_indexes where schemaname = 'query'"
+                        + " and indexname = 'read_transaction_customer_list_idx'"))
+                .singleElement(InstanceOfAssertFactories.STRING)
+                .endsWith("USING btree (customer_id, transacted_at DESC, transaction_id DESC)");
+    }
+
+    @Test
+    void migrationsAreTheReadModelThenTheListIndex() throws Exception {
+        assertThat(DATABASE.asAdmin("select version || ' ' || description from query.flyway_schema_history"
+                        + " where success order by installed_rank"))
+                .containsExactly("1 read model", "2 transaction list index");
     }
 
     @Test

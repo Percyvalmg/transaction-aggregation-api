@@ -118,15 +118,19 @@ services:
     image: quay.io/keycloak/keycloak:26.8.2
     restart: unless-stopped
     mem_limit: 768m
-    # No realm yet; the realm import arrives with Story 1.7.
-    command: start-dev
+    # Imports the txagg realm (AD-15) on first start; an existing realm is left as it is.
+    command: start-dev --import-realm
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in .env (cp .env.example .env)}
+      # Password of the realm's demo users; the realm file refers to it, never holds it.
+      KEYCLOAK_DEMO_PASSWORD: ${KEYCLOAK_DEMO_PASSWORD:?Set KEYCLOAK_DEMO_PASSWORD in .env (cp .env.example .env)}
       KC_HEALTH_ENABLED: "true"
       # Fixed to the address clients outside compose use, so issued tokens name it (AD-10).
       KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8180}
       JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=70
+    volumes:
+      - ./infra/keycloak:/opt/keycloak/data/import:ro
     ports:
       - "127.0.0.1:${KEYCLOAK_PORT:-8180}:8080"
     healthcheck:
@@ -244,6 +248,9 @@ services:
       TXAGG_KAFKA_PARTITIONS: ${TXAGG_KAFKA_PARTITIONS:-3}
       TXAGG_KAFKA_REPLICATION_FACTOR: ${TXAGG_KAFKA_REPLICATION_FACTOR:-1}
       TXAGG_BUSINESS_ZONE: ${TXAGG_BUSINESS_ZONE:-Africa/Johannesburg}
+      # Keys from Keycloak inside the network; the issuer is the address clients outside compose use (AD-10).
+      TXAGG_AUTH_JWK_SET_URI: ${TXAGG_AUTH_JWK_SET_URI:-http://keycloak:8080/realms/txagg/protocol/openid-connect/certs}
+      TXAGG_AUTH_ISSUER_URI: ${TXAGG_AUTH_ISSUER_URI:-http://localhost:${KEYCLOAK_PORT:-8180}/realms/txagg}
     ports:
       - "127.0.0.1:${QUERY_API_PORT:-8080}:8080"
     depends_on:

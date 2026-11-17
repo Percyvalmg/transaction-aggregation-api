@@ -104,6 +104,9 @@ class PlatformIT {
         // No registry in this test: the read-model listener needs its address, not an answer, because
         // no event is published.
         registry.add("txagg.registry.url", () -> "http://localhost:9");
+        // No token is sent: the probes are public. The key set is never fetched.
+        registry.add("txagg.auth.jwk-set-uri", () -> TestTokens.UNUSED_JWK_SET_URI);
+        registry.add("txagg.auth.issuer-uri", () -> TestTokens.UNUSED_ISSUER);
         // No OTLP backend in this test.
         registry.add("management.otlp.metrics.export.enabled", () -> false);
         registry.add("management.tracing.export.otlp.enabled", () -> false);

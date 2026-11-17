@@ -1,0 +1,81 @@
+package com.percyvalmasuku.txagg.query;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.fail;
+
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The committed description {@code docs/openapi/query-api.json} is the one springdoc generates. On a
+ * difference the generated one is written to {@code target/openapi/query-api.json}: review it and
+ * copy it over the committed file.
+ */
+class OpenApiDocumentIT {
+
+    static final String COMMITTED = "docs/openapi/query-api.json";
+
+    private static final QueryDatabase DATABASE = QueryDatabase.fresh();
+
+    private static ApiContext api;
+
+    @BeforeAll
+    static void start() {
+        api = ApiContext.start(DATABASE.properties());
+    }
+
+    @AfterAll
+    static void stop() {
+        if (api != null) {
+            api.close();
+        }
+    }
+
+    @Test
+    void committedDescriptionIsTheGeneratedOne() throws Exception {
+        JsonNode generated = generated();
+        Path committed = ComposeFile.path(COMMITTED);
+
+        JsonNode expected = Files.exists(committed) ? JsonMapper.shared().readTree(committed.toFile()) : null;
+        if (!generated.equals(expected)) {
+            Path written = Path.of("target", "openapi", "query-api.json").toAbsolutePath();
+            Files.createDirectories(written.getParent());
+            Files.writeString(written, pretty(generated) + "\n");
+            fail(COMMITTED + " differs from the description springdoc generates; the generated one is "
+                    + written + ". Review it and copy it to " + COMMITTED + ".");
+        }
+    }
+
+    @Test
+    void documentsTheVersionHeaderAndTheBearerScheme() throws Exception {
+        JsonNode description = generated();
+
+        JsonNode list = description.at("/paths/~1transactions/get");
+        assertThat(list.isMissingNode()).as("GET /transactions documented").isFalse();
+        assertThat(list.get("parameters").valueStream()
+                        .anyMatch(parameter -> parameter.get("in").asString().equals("header")
+                                && parameter.get("name").asString().equals("API-Version")))
+                .as("API-Version header parameter")
+                .isTrue();
+        assertThat(description.at("/components/securitySchemes/bearer/scheme").asString()).isEqualTo("bearer");
+        assertThat(description.at("/components/securitySchemes/bearer/type").asString()).isEqualTo("http");
+        assertThat(description.at("/security/0").has("bearer")).as("bearer required globally").isTrue();
+    }
+
+    private static JsonNode generated() throws Exception {
+        HttpResponse<String> response = api.get("/v3/api-docs");
+        assertThat(response.statusCode()).isEqualTo(200);
+        return JsonMapper.shared().readTree(response.body());
+    }
+
+    private static String pretty(JsonNode node) {
+        return JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build().writeValueAsString(node);
+    }
+}

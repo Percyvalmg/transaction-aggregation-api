@@ -13,7 +13,7 @@
   <artifactId>query-api</artifactId>
   <packaging>jar</packaging>
   <name>query-api</name>
-  <description>Read model, rollups, overrides and the retrieval API. Skeleton until Story 1.6.</description>
+  <description>Read model, rollups, overrides and the retrieval API.</description>
 
   <dependencies>
     <!-- The only module a service may depend on (AD-1). -->
@@ -55,6 +55,16 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-kafka</artifactId>
     </dependency>
+    <!-- OAuth2 resource server (AD-10): tokens from Keycloak, checked against its JWKS. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+    </dependency>
+    <!-- The OpenAPI description (committed under docs/openapi) and Swagger UI. -->
+    <dependency>
+      <groupId>org.springdoc</groupId>
+      <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+    </dependency>
 
     <dependency>
       <groupId>org.springframework.boot</groupId>
@@ -64,6 +74,12 @@
     <dependency>
       <groupId>com.tngtech.archunit</groupId>
       <artifactId>archunit-junit5</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- Checks real responses against the committed docs/openapi/query-api.json. -->
+    <dependency>
+      <groupId>com.atlassian.oai</groupId>
+      <artifactId>openapi-request-validator-core</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>
