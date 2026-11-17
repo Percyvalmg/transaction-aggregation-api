@@ -61,8 +61,13 @@ final class Keycloak {
     }
 
     private static String passwordGrant(String realm, String client, String username, String password) {
+        return passwordGrant(Stack.keycloak(), realm, client, username, password);
+    }
+
+    /** The password grant against Keycloak at {@code baseUrl}; package-private for its unit test. */
+    static String passwordGrant(String baseUrl, String realm, String client, String username, String password) {
         HttpResponse<String> response = Stack.postForm(
-                Stack.keycloak() + "/realms/" + URLEncoder.encode(realm, StandardCharsets.UTF_8)
+                baseUrl + "/realms/" + URLEncoder.encode(realm, StandardCharsets.UTF_8)
                         + "/protocol/openid-connect/token",
                 Map.of("grant_type", "password", "client_id", client, "username", username, "password", password));
         if (response.statusCode() != 200) {

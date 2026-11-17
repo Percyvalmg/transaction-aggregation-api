@@ -112,24 +112,46 @@ final class Stack {
     static List<String> compose(String... arguments) {
         List<String> command = new ArrayList<>(List.of("docker", "compose"));
         command.addAll(List.of(arguments));
+        Path out = null;
+        Path err = null;
         try {
-            Process process = new ProcessBuilder(command).directory(ROOT.toFile()).start();
+            // Both streams go to files, so a full pipe cannot block the process and the timeout holds.
+            out = Files.createTempFile("txagg-e2e-compose", ".out");
+            err = Files.createTempFile("txagg-e2e-compose", ".err");
+            Process process = new ProcessBuilder(command)
+                    .directory(ROOT.toFile())
+                    .redirectOutput(out.toFile())
+                    .redirectError(err.toFile())
+                    .start();
             process.getOutputStream().close();
-            String out = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            String err = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
             if (!process.waitFor(COMMAND_TIMEOUT.toSeconds(), TimeUnit.SECONDS)) {
                 process.destroyForcibly();
                 fail("docker compose %s did not finish within %s", arguments[0], COMMAND_TIMEOUT);
             }
             if (process.exitValue() != 0) {
-                fail("docker compose %s exited with %d: %s", arguments[0], process.exitValue(), err.strip());
+                fail("docker compose %s exited with %d: %s",
+                        arguments[0], process.exitValue(), Files.readString(err).strip());
             }
-            return out.lines().map(String::strip).filter(line -> !line.isEmpty()).toList();
+            return Files.readString(out).lines().map(String::strip).filter(line -> !line.isEmpty()).toList();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
+        } finally {
+            deleteQuietly(out);
+            deleteQuietly(err);
+        }
+    }
+
+    private static void deleteQuietly(Path file) {
+        if (file == null) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException _) {
+            // A leftover temporary file does not affect the result.
         }
     }
 

@@ -79,7 +79,10 @@ class WalkthroughIT {
         }
 
         if (items.size() != expected) {
-            fail("customer %s (%s): the API lists %d transactions, the mock holds %d card records, after %s",
+            fail("customer %s (%s): the API lists %d transactions, the mock holds %d card records, after %s."
+                            + " The stack must start on empty volumes with the generator off:"
+                            + " docker compose down -v, then"
+                            + " docker compose -f compose.yaml -f compose.e2e.yaml up --detach --wait",
                     username, customerId, items.size(), expected, ARRIVAL_TIMEOUT);
         }
         assertAwaitingCategorisation(items);

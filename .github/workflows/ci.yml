@@ -123,6 +123,21 @@ jobs:
       - name: Restart on existing volumes
         shell: bash
         run: |
+          # Ingestion re-declares the topic and re-registers the schema on every start, so their
+          # presence proves nothing: the end offsets and the schema's globalId must survive.
+          offsets() {
+            docker compose exec -T -e KAFKA_HEAP_OPTS=-Xmx64m kafka /opt/kafka/bin/kafka-get-offsets.sh \
+              --bootstrap-server localhost:9092 --topic txagg.transaction.ingested.v1 --time -1 | sort
+          }
+          global_id() {
+            docker compose exec -T registry curl --fail --silent \
+              "http://localhost:8080/apis/registry/v3/groups/default/artifacts/txagg.transaction.ingested.v1-value/versions/branch=latest" \
+              | grep -oE '"globalId":[0-9]+'
+          }
+          offsets_before=$(offsets)
+          id_before=$(global_id)
+          echo "before: $id_before"; echo "$offsets_before"
+
           docker compose down
           start=$SECONDS
           docker compose up --detach --wait --wait-timeout 300
@@ -131,12 +146,22 @@ jobs:
           # Captured first: grep -q stopping early would fail the pipe under pipefail.
           keycloak_log=$(docker compose logs keycloak)
           grep -q "Realm 'txagg' already exists. Import skipped" <<< "$keycloak_log"
-          topics=$(docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh \
-            --bootstrap-server localhost:9092 --list)
-          grep -qx 'txagg.transaction.ingested.v1' <<< "$topics"
-          artifacts=$(docker compose exec -T registry \
-            curl --fail --silent http://localhost:8080/apis/registry/v3/search/artifacts)
-          grep -q '"artifactId":"txagg.transaction.ingested.v1-value"' <<< "$artifacts"
+
+          offsets_after=$(offsets)
+          id_after=$(global_id)
+          echo "after: $id_after"; echo "$offsets_after"
+          test "$id_after" = "$id_before"
+          total=0
+          while IFS=: read -r topic partition offset; do
+            after=$(grep -E "^$topic:$partition:" <<< "$offsets_after" | cut -d: -f3 || true)
+            if [ -z "$after" ] || [ "$after" -lt "$offset" ]; then
+              echo "::error::partition $partition: end offset $offset before the restart, '${after}' after"
+              exit 1
+            fi
+            total=$((total + after))
+          done <<< "$offsets_before"
+          test -n "$offsets_before"
+          test "$total" -gt 0
 
       - name: Probes after the restart
         run: >-

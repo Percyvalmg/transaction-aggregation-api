@@ -30,10 +30,11 @@ port **8080**.
    `KEYCLOAK_DEMO_PASSWORD` from `.env`:
 
    ```sh
-   TOKEN=$(curl -s http://localhost:8180/realms/txagg/protocol/openid-connect/token \
+   TOKEN=$(curl -sf http://localhost:8180/realms/txagg/protocol/openid-connect/token \
      -d grant_type=password -d client_id=txagg-cli -d username=demo-spaza \
      --data-urlencode "password=$(grep '^KEYCLOAK_DEMO_PASSWORD=' .env | cut -d= -f2-)" \
-     | sed -E 's/.*"access_token":"([^"]+)".*/\1/')
+     | sed -nE 's/.*"access_token":"([^"]+)".*/\1/p')
+   [ -n "$TOKEN" ] || echo "No token: check KEYCLOAK_DEMO_PASSWORD in .env and that keycloak is healthy (docker compose ps)"
    ```
 
 3. List that customer's transactions from `query-api` (host port 8080):

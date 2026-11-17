@@ -1,6 +1,6 @@
 # Override for the end-to-end suite (e2e-tests):
 #
-#   docker compose -f compose.yaml -f compose.e2e.yaml up --build --wait
+#   docker compose -f compose.yaml -f compose.e2e.yaml up --detach --wait
 #
 # The mock's background generator is off, so each customer's card total stays fixed while the suite
 # compares it with what the API lists.

@@ -2,7 +2,7 @@
 title: 'Story 1.8: The reviewer walkthrough passes end to end'
 type: 'feature'
 created: '2026-11-17'
-status: 'in-progress'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '4edc3ffc42b4dcd520a1839368d692ef55830e6c'
 review_loop_iteration: 0
@@ -70,16 +70,16 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `mock-sources/.../admin/CustomersController.java` + test -- `GET /admin/customers` → `{"customers":["<uuid>",...]}` from the store -- AC 3
-- [ ] `compose.e2e.yaml` -- generator off -- AC 2
-- [ ] `infra/postgres/01-roles-and-schemas.sh`, `compose.yaml`, `.env.example`, IT database helpers -- registry role/schema + SQL storage, Kafka and Keycloak volumes, `REGISTRY_DB_PASSWORD` -- AC 8
-- [ ] `e2e-tests/pom.xml`, `Stack.java` (shared env/ports/HTTP), `SmokeIT` refactor -- AC 1-3
-- [ ] `e2e-tests/.../WalkthroughIT.java` -- token per demo user via host Keycloak; `GET /transactions` 200, all `PENDING`, null category; counts reach mock `totalElements` within 120 s -- AC 1-2
-- [ ] `e2e-tests/.../DemoCustomersIT.java` -- four-way id-set equality -- AC 3
-- [ ] `.github/workflows/ci.yml` -- start with override, record `up` seconds, e2e, then `down` + timed `up --wait` + `SmokeIT` -- AC 6-8
-- [ ] `README.md` -- run section (start, token, list), memory, first-build time, ports, reset with `down -v`, e2e command with override -- AC 4, 7-8
-- [ ] `ARCHITECTURE-SPINE.md` Open Questions -- compose outcome -- AC 5
-- [ ] `deferred-work.md` -- close/annotate items this story settles -- housekeeping
+- [x] `mock-sources/.../admin/CustomersController.java` + test -- `GET /admin/customers` → `{"customers":["<uuid>",...]}` from the store -- AC 3
+- [x] `compose.e2e.yaml` -- generator off -- AC 2
+- [x] `infra/postgres/01-roles-and-schemas.sh`, `compose.yaml`, `.env.example`, IT database helpers -- registry role/schema + SQL storage, Kafka and Keycloak volumes, `REGISTRY_DB_PASSWORD` -- AC 8
+- [x] `e2e-tests/pom.xml`, `Stack.java` (shared env/ports/HTTP), `SmokeIT` refactor -- AC 1-3
+- [x] `e2e-tests/.../WalkthroughIT.java` -- token per demo user via host Keycloak; `GET /transactions` 200, all `PENDING`, null category; counts reach mock `totalElements` within 120 s -- AC 1-2
+- [x] `e2e-tests/.../DemoCustomersIT.java` -- four-way id-set equality -- AC 3
+- [x] `.github/workflows/ci.yml` -- start with override, record `up` seconds, e2e, then `down` + timed `up --wait` + `SmokeIT` -- AC 6-8
+- [x] `README.md` -- run section (start, token, list), memory, first-build time, ports, reset with `down -v`, e2e command with override -- AC 4, 7-8
+- [x] `ARCHITECTURE-SPINE.md` Open Questions -- compose outcome -- AC 5
+- [x] `deferred-work.md` -- close/annotate items this story settles -- housekeeping
 
 **Acceptance Criteria:**
 - Given `docker compose -f compose.yaml -f compose.e2e.yaml up --wait` on an empty volume, when `./mvnw -B -Pe2e -pl e2e-tests verify` runs, then every suite passes.
@@ -119,3 +119,37 @@ context:
 **Known issue (deferred-work 1.4), recorded in README:** after a mock restart the card cursor is ahead and regenerated records reuse ids, so new mock records are not ingested until the mock passes the old count. `down -v` avoids it.
 
 **Deviations:** e2e command is `./mvnw -B -Pe2e -pl e2e-tests -am verify` (README, CI): `-am` builds `contracts`, whose fixture the suite reads; without it `contracts` must already be installed in `~/.m2`. `PlatformIT`s now also assert the `registry` schema owner and that each service role cannot touch it.
+**Review patches (iteration 0):** CI restart step now compares the topic's end offsets and the schema's `globalId` before `down` and after `up` (presence alone proved nothing: ingestion re-declares the topic and auto-registers the schema); `Stack.compose` sends both streams to temp files and waits with the timeout first; README step 2 uses `curl -sf` and prints a hint when `TOKEN` is empty; `compose.e2e.yaml` header matches the README; walkthrough count failure names the reset commands; import order fixed. Added `KeycloakTest` (matrix row "wrong password / Keycloak down": 401, missing token, unreachable; no password in any message).
+
+**Re-verification (2026-11-17, after patches):** `docker compose build && ./mvnw -B verify`: BUILD SUCCESS on every module. `-Pe2e -pl e2e-tests -am`: SmokeIT 6, DemoCustomersIT 1, WalkthroughIT 4, all pass. `scripts/sonar-check.sh`: 0 issues on 31 changed files. gitleaks over the tree: hits only in git-ignored `.env`, `_bmad/`, `target/`.
+
+## Spec Change Log
+
+## Review Triage Log
+
+Iteration 0 (blind, edge-case, verification-gap layers):
+
+| # | Layer | Finding | Verdict | Evidence | Route |
+|---|-------|---------|---------|----------|-------|
+| 1 | verif | CI topic check after restart passes without the Kafka volume | medium | Pre-verified: `IngestionConfig` declares the topic on every start, so `--list` matches on an empty broker | patch |
+| 2 | verif+blind | CI registry check can pass on a re-registered schema; `search/artifacts` default page size | medium | Pre-verified: `auto-register=true`; generator is on after the plain restart, so ingestion can re-register before the grep | patch |
+| 3 | blind+edge | `Stack.compose` reads stdout then stderr before `waitFor`: timeout never fires, full stderr pipe deadlocks | low | Reading to EOF blocks on a hung `docker exec`; rare (psql stderr is small) but the fix is a direct rewrite of one method | patch |
+| 4 | blind+edge | README step 2 leaves error JSON in `TOKEN` on a failed grant; step 3 then gives an unexplained 401 | low | `sed` passes non-matching input through; a reviewer with a stale `.env` meets it; one-flag/one-line fix | patch |
+| 5 | blind | `compose.e2e.yaml` header says `up --build --wait`, README/CI say `up --detach --wait` | low | Direct text correction | patch |
+| 6 | edge | Stale stack (postgres kept, mock restarted) fails the walkthrough count with no hint to reset | low | Message-only correction in the existing `fail` | patch |
+| 7 | blind | `Collectors` import out of order in `CardTransactionStore` | low | Direct correction | patch |
+| 8 | blind+edge | `nextCursor` absent → MissingNode → endless `cursor=` loop | false | `TransactionPage` always writes `nextCursor` (null on the last page; query-api sets no NON_NULL inclusion) | reject |
+| 9 | edge | Cycling cursor loops without re-checking the deadline | low | Needs a broken API; guard adds a branch | reject |
+| 10 | blind | Nothing checks the e2e override is applied | low | Documented in README; a generator probe adds mock surface | reject |
+| 11 | blind | Restart runs without the override, generator back on | low | Deliberate: restart mirrors the README's plain `up`; only SmokeIT runs after it | reject |
+| 12 | blind | Registry role's own isolation and Apicurio table placement untested | low | Role has nothing beyond its schema (PUBLIC revoked); tables seen in `registry` locally; new tests add surface | reject |
+| 13 | blind+edge | `realmIds` breaks on non-customer users; `max=1000` truncation | low | Realm holds 3 synthetic users; paging adds code | reject |
+| 14 | blind | Keycloak "Import skipped" grep depends on log wording | low | Verif layer confirms it observes persistence; image pinned | reject |
+| 15 | blind | WalkthroughIT lacks order and cross-customer checks; `customerId` unencoded; 0-total message | false | Order and tenancy covered by `TransactionsApiIT` (1.7); UUIDs need no encoding; `isPositive` message names the user | reject |
+| 16 | blind | Multi-source merge in `CustomersController` untested; known issue lacks follow-up | false | One source exists; deferred-work 1.4 entry is annotated | reject |
+| 17 | blind | `Stack.compose` AIOOBE with no arguments; `KeycloakTest` misses admin/JWS paths | false | No caller passes zero arguments; admin path exercised by `DemoCustomersIT` | reject |
+| 18 | edge | Fixture entry without `customerId` gives a blank id | false | `DemoCustomerFixtureTest` in `contracts` rejects such a fixture | reject |
+| 19 | edge | Quoted password in `.env` breaks the README token command | low | `.env.example` is unquoted; unusual edit | reject |
+| 20 | edge | `Stack` throws outside the repo tree where SmokeIT used defaults | low | Suite always runs from the reactor | reject |
+| 21 | edge | AC command without `-am` fails on a clean `~/.m2` | low | Recorded deviation; fix is a spec edit | reject |
+| 22 | edge | README pasted immediately shows empty `items` | low | README states the list fills within about a minute | reject |
