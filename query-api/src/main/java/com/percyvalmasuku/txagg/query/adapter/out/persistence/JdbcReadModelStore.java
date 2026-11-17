@@ -18,7 +18,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class JdbcReadModelStore implements ReadModelStore {
 
-    private static final String COLUMNS = """
+    static final String COLUMNS = """
             transaction_id, customer_id, source, source_txn_id, amount, currency, direction, transacted_at,
             business_date, description, mcc, masked_card_ref, category_code, categorisation_status,
             ruleset_version""";
@@ -88,7 +88,7 @@ public class JdbcReadModelStore implements ReadModelStore {
                 .param("rulesetVersion", row.rulesetVersion(), Types.INTEGER);
     }
 
-    private static ReadTransaction row(ResultSet rs) throws SQLException {
+    static ReadTransaction row(ResultSet rs) throws SQLException {
         return new ReadTransaction(
                 rs.getObject("transaction_id", UUID.class),
                 rs.getObject("customer_id", UUID.class),

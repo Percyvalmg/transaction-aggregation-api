@@ -44,6 +44,8 @@
          is built against, so both see the same model. -->
     <swagger-parser.version>2.1.41</swagger-parser.version>
     <openapi-request-validator.version>3.0.0</openapi-request-validator.version>
+    <!-- Generates the query-api OpenAPI description and serves Swagger UI. -->
+    <springdoc.version>3.2.0</springdoc.version>
 
     <!-- -DskipTests skips every test, as usual. -DskipUnitTests=true skips *Test and leaves *IT running. -->
     <skipTests>false</skipTests>
@@ -83,6 +85,11 @@
         <groupId>com.atlassian.oai</groupId>
         <artifactId>openapi-request-validator-core</artifactId>
         <version>${openapi-request-validator.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.springdoc</groupId>
+        <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+        <version>${springdoc.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>

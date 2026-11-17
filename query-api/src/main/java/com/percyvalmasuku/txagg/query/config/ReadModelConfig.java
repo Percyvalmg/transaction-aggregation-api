@@ -5,6 +5,7 @@ import com.percyvalmasuku.txagg.query.adapter.in.kafka.TransactionIngestedListen
 import com.percyvalmasuku.txagg.query.application.ApplyTransition;
 import com.percyvalmasuku.txagg.query.application.ReadModelStore;
 import java.time.Duration;
+import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.apache.kafka.clients.admin.NewTopic;
@@ -52,6 +53,12 @@ public class ReadModelConfig {
     static final Duration FIRST_RETRY = Duration.ofSeconds(1);
     /** Below {@code max.poll.interval.ms} (5 minutes): a held partition never causes a rebalance. */
     static final Duration LONGEST_RETRY = Duration.ofSeconds(30);
+
+    /** {@code txagg.business-zone}, for the API: {@code transactedAt} is shown at its offset. */
+    @Bean
+    ZoneId businessZone(ReadModelProperties properties) {
+        return properties.businessZone();
+    }
 
     @Bean
     ApplyTransition applyTransition(ReadModelStore store, PlatformTransactionManager transactionManager) {

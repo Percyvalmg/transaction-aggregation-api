@@ -43,13 +43,19 @@ final class QueryDatabase {
         return container;
     }
 
-    /** Properties of a service context on this database; no OTLP backend in tests. */
+    /**
+     * Properties of a service context on this database; no OTLP backend in tests. The token
+     * settings name no server: keys are fetched only when a token arrives, and tests that send one
+     * replace them.
+     */
     Map<String, Object> properties() {
         return Map.of(
                 "txagg.db.host", container.getHost(),
                 "txagg.db.port", container.getMappedPort(5432),
                 "txagg.db.name", container.getDatabaseName(),
                 "txagg.db.password", ownPassword,
+                "txagg.auth.jwk-set-uri", TestTokens.UNUSED_JWK_SET_URI,
+                "txagg.auth.issuer-uri", TestTokens.UNUSED_ISSUER,
                 "management.otlp.metrics.export.enabled", false,
                 "management.tracing.export.otlp.enabled", false);
     }

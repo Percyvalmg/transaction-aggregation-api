@@ -1,5 +1,7 @@
 package com.percyvalmasuku.txagg.query.config;
 
+import com.percyvalmasuku.txagg.query.adapter.in.rest.ProblemCode;
+import com.percyvalmasuku.txagg.query.adapter.in.rest.Problems;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -16,11 +18,12 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Exposing the {@code health} endpoint also serves {@code /actuator/health} and its component
- * paths. This filter answers 404 for every Actuator path except the liveness and readiness probes.
+ * paths. This filter answers a {@code not-found} problem for every Actuator path except the liveness and readiness probes.
  *
  * <p>It decides on the path the dispatcher matches: each segment decoded and without its
  * {@code ;parameters}. The raw request URI would let {@code /%61ctuator/health} and
- * {@code /actuator;x=1/health} through.
+ * {@code /actuator;x=1/health} through. It runs before Spring Security, so a hidden path is not
+ * found whether or not a token is sent.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -46,7 +49,7 @@ public class ActuatorExposureFilter extends OncePerRequestFilter {
         // A probe path is exactly separator, segment, three times: no doubled or trailing slash.
         boolean probe = ALLOWED.contains(segments) && elements.size() == 2 * segments.size();
         if (actuator && !probe) {
-            response.sendError(HttpServletResponse.SC_NOT_FOUND);
+            Problems.write(response, ProblemCode.NOT_FOUND);
             return;
         }
         chain.doFilter(request, response);

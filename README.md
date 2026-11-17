@@ -89,4 +89,18 @@ compose images, and the card adapter's contract test (`CardSourceContractIT`) ru
 packaged `txagg/mock-sources:local` image, never a stub. Without it the test fails with
 "run `docker compose build mock-sources` first".
 
+## Sonar check before a PR
+
+SonarCloud's PR quality gate fails on any bug or vulnerability in new code. To catch those before
+pushing, run the same Java analyzers on a local SonarQube (Docker, first start takes about a minute):
+
+```sh
+git config core.hooksPath .githooks         # once: run the check on every branch push
+scripts/sonar-check.sh                      # or run it by hand
+```
+
+It fails when files changed against `origin/main` carry an open bug or vulnerability. Code smells
+and security hotspots are listed but do not fail it. The SonarQube container (`txagg-sonar`, port
+9009) is kept for the next run. `SKIP_SONAR=1 git push` skips the hook once.
+
 The design is described in `docs/`: the brief, C4 diagrams and architecture decision records.

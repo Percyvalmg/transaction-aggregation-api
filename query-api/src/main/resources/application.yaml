@@ -21,6 +21,31 @@ spring:
       # Without the broker the dead-letter topic cannot be declared, and the broker creates none:
       # start-up fails and compose restarts the service.
       fail-fast: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # AD-10: keys are fetched from Keycloak inside the network (TXAGG_AUTH_JWK_SET_URI); the
+          # issuer is the address clients outside compose use (TXAGG_AUTH_ISSUER_URI), compared as a
+          # string and never contacted.
+          jwk-set-uri: ${txagg.auth.jwk-set-uri}
+          issuer-uri: ${txagg.auth.issuer-uri}
+          audiences: txagg-api
+  mvc:
+    # ADR 0013: the version travels in a request header; none means 1.
+    apiversion:
+      use:
+        header: API-Version
+      default: 1
+      supported: 1
+    problemdetails:
+      enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
 
 txagg:
   # The zone in which a transaction's business date is its calendar date (TXAGG_BUSINESS_ZONE).

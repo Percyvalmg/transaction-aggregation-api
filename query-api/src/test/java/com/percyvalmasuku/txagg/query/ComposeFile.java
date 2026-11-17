@@ -9,8 +9,9 @@ import java.util.Map;
 import org.yaml.snakeyaml.Yaml;
 
 /**
- * Integration tests run on the images compose runs and on the init script compose mounts. Both are
- * read from the repository, so a tag or a role is defined once.
+ * Integration tests run on the images compose runs and on the files compose mounts (the PostgreSQL
+ * init script, the Keycloak realm). All are read from the repository, so a tag, a role or a user is
+ * defined once.
  */
 final class ComposeFile {
 
@@ -32,6 +33,16 @@ final class ComposeFile {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /** A file of the repository, by its path from the root. */
+    static Path path(String relative) {
+        return REPOSITORY_ROOT.resolve(relative);
+    }
+
+    /** The one Keycloak realm file (AD-15). */
+    static Path realmFile() {
+        return REPOSITORY_ROOT.resolve("infra/keycloak/txagg-realm.json");
     }
 
     /** The one script that defines roles and schemas (AD-2). */
