@@ -73,3 +73,9 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-1-eft-and-bank-transfer-transactions-flow.md`
   summary: `*PropertiesTest` defaults tests bind a hand-copied map instead of the packaged `application.yaml`, so EFT/card/outbox/topic defaults are never really checked.
   evidence: `IngestionPropertiesTest.yaml()` (lines 25-37) duplicates the yaml; changing `txagg.ingestion.eft.response-timeout` in `application.yaml` passes every test. Fix cross-cutting: load the real file like `SharedKafkaPropertiesTest.flattened`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-2-cash-voucher-transactions-flow.md`
+  summary: Source default timeouts (card, EFT, cash voucher) are asserted against a hand-copied map, not the packaged `application.yaml`.
+  evidence: `IngestionPropertiesTest.defaults()` binds `yaml()`, a hand-written HashMap; changing `application.yaml` timeouts fails no test (compose fallbacks hide drift).
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-2-cash-voucher-transactions-flow.md`
+  summary: After a mock-sources restart, global-sequence ids (`CV-%08d`, `EFT-%08d`) are reissued with different customers, so a new event can collide with another customer's stored `(source, source_txn_id)` and be silently dropped.
+  evidence: Stores number ids from one source-wide sequence starting at 1 per process; per-customer cursors trail the global max, so reissued ids beyond a customer's cursor can match rows stored for other customers before the restart.

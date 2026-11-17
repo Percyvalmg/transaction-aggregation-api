@@ -33,6 +33,9 @@ class IngestionPropertiesTest {
         yaml.put("txagg.ingestion.eft.base-url", "http://mock-sources:8080");
         yaml.put("txagg.ingestion.eft.connect-timeout", "2s");
         yaml.put("txagg.ingestion.eft.response-timeout", "5s");
+        yaml.put("txagg.ingestion.cash-voucher.base-url", "http://mock-sources:8080");
+        yaml.put("txagg.ingestion.cash-voucher.connect-timeout", "2s");
+        yaml.put("txagg.ingestion.cash-voucher.response-timeout", "5s");
         return yaml;
     }
 
@@ -54,16 +57,19 @@ class IngestionPropertiesTest {
     @Test
     void environmentVariablesDocumentedInEnvExampleOverrideTheDefaults() {
         IngestionProperties properties = bind(
-                Map.of(
-                        "TXAGG_INGESTION_CURSOR_LEASE", "45s",
-                        "TXAGG_INGESTION_POLL_INTERVAL", "1s",
-                        "TXAGG_INGESTION_SCHEDULER_ENABLED", "false",
-                        "TXAGG_INGESTION_CARD_BASE_URL", "http://localhost:8082",
-                        "TXAGG_INGESTION_CARD_CONNECT_TIMEOUT", "300ms",
-                        "TXAGG_INGESTION_CARD_RESPONSE_TIMEOUT", "750ms",
-                        "TXAGG_INGESTION_EFT_BASE_URL", "http://localhost:8083",
-                        "TXAGG_INGESTION_EFT_CONNECT_TIMEOUT", "400ms",
-                        "TXAGG_INGESTION_EFT_RESPONSE_TIMEOUT", "900ms"),
+                Map.ofEntries(
+                        Map.entry("TXAGG_INGESTION_CURSOR_LEASE", "45s"),
+                        Map.entry("TXAGG_INGESTION_POLL_INTERVAL", "1s"),
+                        Map.entry("TXAGG_INGESTION_SCHEDULER_ENABLED", "false"),
+                        Map.entry("TXAGG_INGESTION_CARD_BASE_URL", "http://localhost:8082"),
+                        Map.entry("TXAGG_INGESTION_CARD_CONNECT_TIMEOUT", "300ms"),
+                        Map.entry("TXAGG_INGESTION_CARD_RESPONSE_TIMEOUT", "750ms"),
+                        Map.entry("TXAGG_INGESTION_EFT_BASE_URL", "http://localhost:8083"),
+                        Map.entry("TXAGG_INGESTION_EFT_CONNECT_TIMEOUT", "400ms"),
+                        Map.entry("TXAGG_INGESTION_EFT_RESPONSE_TIMEOUT", "900ms"),
+                        Map.entry("TXAGG_INGESTION_CASH_VOUCHER_BASE_URL", "http://localhost:8084"),
+                        Map.entry("TXAGG_INGESTION_CASH_VOUCHER_CONNECT_TIMEOUT", "450ms"),
+                        Map.entry("TXAGG_INGESTION_CASH_VOUCHER_RESPONSE_TIMEOUT", "950ms")),
                 yaml());
 
         assertThat(properties.cursorLease()).isEqualTo(Duration.ofSeconds(45));
@@ -75,6 +81,9 @@ class IngestionPropertiesTest {
         assertThat(properties.eft().baseUrl()).isEqualTo(URI.create("http://localhost:8083"));
         assertThat(properties.eft().connectTimeout()).isEqualTo(Duration.ofMillis(400));
         assertThat(properties.eft().responseTimeout()).isEqualTo(Duration.ofMillis(900));
+        assertThat(properties.cashVoucher().baseUrl()).isEqualTo(URI.create("http://localhost:8084"));
+        assertThat(properties.cashVoucher().connectTimeout()).isEqualTo(Duration.ofMillis(450));
+        assertThat(properties.cashVoucher().responseTimeout()).isEqualTo(Duration.ofMillis(950));
     }
 
     @Test
@@ -90,6 +99,9 @@ class IngestionPropertiesTest {
         assertThat(properties.eft().baseUrl()).isEqualTo(URI.create("http://mock-sources:8080"));
         assertThat(properties.eft().connectTimeout()).isEqualTo(Duration.ofSeconds(2));
         assertThat(properties.eft().responseTimeout()).isEqualTo(Duration.ofSeconds(5));
+        assertThat(properties.cashVoucher().baseUrl()).isEqualTo(URI.create("http://mock-sources:8080"));
+        assertThat(properties.cashVoucher().connectTimeout()).isEqualTo(Duration.ofSeconds(2));
+        assertThat(properties.cashVoucher().responseTimeout()).isEqualTo(Duration.ofSeconds(5));
     }
 
     @Test
@@ -107,7 +119,9 @@ class IngestionPropertiesTest {
         "txagg.ingestion.card.connect-timeout",
         "txagg.ingestion.card.response-timeout",
         "txagg.ingestion.eft.connect-timeout",
-        "txagg.ingestion.eft.response-timeout"
+        "txagg.ingestion.eft.response-timeout",
+        "txagg.ingestion.cash-voucher.connect-timeout",
+        "txagg.ingestion.cash-voucher.response-timeout"
     })
     void zeroOrNegativeDurationIsRefused(String property) {
         for (String value : List.of("0s", "-1s")) {
@@ -119,7 +133,9 @@ class IngestionPropertiesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"txagg.ingestion.card.base-url", "txagg.ingestion.eft.base-url"})
+    @ValueSource(strings = {
+        "txagg.ingestion.card.base-url", "txagg.ingestion.eft.base-url", "txagg.ingestion.cash-voucher.base-url"
+    })
     void missingBaseUrlIsRefused(String property) {
         Map<String, Object> yaml = yaml();
         yaml.remove(property);
@@ -127,10 +143,11 @@ class IngestionPropertiesTest {
         assertThatThrownBy(() -> bind(Map.of(), yaml)).isInstanceOf(BindException.class);
     }
 
-    @Test
-    void missingEftSettingsAreRefused() {
+    @ParameterizedTest
+    @ValueSource(strings = {"txagg.ingestion.eft.", "txagg.ingestion.cash-voucher."})
+    void missingSourceSettingsAreRefused(String prefix) {
         Map<String, Object> yaml = yaml();
-        yaml.keySet().removeIf(key -> key.startsWith("txagg.ingestion.eft."));
+        yaml.keySet().removeIf(key -> key.startsWith(prefix));
 
         assertThatThrownBy(() -> bind(Map.of(), yaml)).isInstanceOf(BindException.class);
     }

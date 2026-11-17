@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.percyvalmasuku.txagg.ingestion.adapter.in.scheduler.PollScheduler;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.card.CardTransactionSource;
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.cashvoucher.CashVoucherTransactionSource;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.eft.EftTransactionSource;
 import com.percyvalmasuku.txagg.ingestion.application.FetchSourceForCustomer;
 import com.percyvalmasuku.txagg.ingestion.application.PollRegisteredCustomers;
@@ -112,13 +113,14 @@ class FetchSourceForCustomerIT extends SharedDatabaseContext {
     private ApplicationContext context;
 
     @Test
-    void theCardAndEftAdaptersAreTheWiredSourcesAndTheSchedulerIsOff() {
-        assertThat(adapters).hasSize(2).hasAtLeastOneElementOfType(CardTransactionSource.class)
-                .hasAtLeastOneElementOfType(EftTransactionSource.class);
+    void theCardEftAndCashVoucherAdaptersAreTheWiredSourcesAndTheSchedulerIsOff() {
+        assertThat(adapters).hasSize(3).hasAtLeastOneElementOfType(CardTransactionSource.class)
+                .hasAtLeastOneElementOfType(EftTransactionSource.class)
+                .hasAtLeastOneElementOfType(CashVoucherTransactionSource.class);
         assertThat(adapters).extracting(TransactionSource::source)
-                .containsExactlyInAnyOrder(Source.CARD, Source.EFT);
+                .containsExactlyInAnyOrder(Source.CARD, Source.EFT, Source.CASH_VOUCHER);
         UUID anyCustomer = UUID.randomUUID();
-        assertThatThrownBy(() -> wired.run(Source.CASH_VOUCHER, anyCustomer))
+        assertThatThrownBy(() -> wired.run(Source.POS, anyCustomer))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(context.getBeansOfType(PollScheduler.class)).isEmpty();
         assertThat(context.getBeansOfType(PollRegisteredCustomers.class)).hasSize(1);

@@ -63,7 +63,7 @@ final class MockSources implements AutoCloseable {
     /**
      * {@code POST /admin/emit}: appends {@code count} records of a source; returns their ids.
      *
-     * @param source the mock's source name, such as {@code CARD} or {@code EFT}
+     * @param source the mock's source name, such as {@code CARD}, {@code EFT} or {@code CASH_VOUCHER}
      */
     List<String> emit(String source, UUID customerId, int count) {
         String body = "{\"source\":\"" + source + "\",\"customerId\":\"" + customerId + "\",\"count\":" + count + "}";
@@ -102,6 +102,20 @@ final class MockSources implements AutoCloseable {
             }
         }
         throw new IllegalStateException("the EFT source did not reach its end");
+    }
+
+    /** The {@code lastSeq} the cash-voucher source returns once the customer is read to the end. */
+    long cashVoucherEnd(UUID customerId) {
+        long since = 0;
+        for (int batch = 0; batch < 1000; batch++) {
+            JsonNode body = JsonMapper.shared().readTree(
+                    get("/cash-vouchers/events?accountRef=" + customerId + "&sinceSeq=" + since + "&max=500"));
+            since = body.path("lastSeq").asLong();
+            if (body.path("events").isEmpty()) {
+                return since;
+            }
+        }
+        throw new IllegalStateException("the cash-voucher source did not reach its end");
     }
 
     private String get(String pathAndQuery) {

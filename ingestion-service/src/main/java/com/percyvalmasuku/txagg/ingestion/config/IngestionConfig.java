@@ -7,6 +7,8 @@ import com.percyvalmasuku.txagg.ingestion.adapter.in.scheduler.RelayScheduler;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.messaging.KafkaOutboxRelay;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.card.CardSourceSettings;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.card.CardTransactionSource;
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.cashvoucher.CashVoucherSourceSettings;
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.cashvoucher.CashVoucherTransactionSource;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.eft.EftSourceSettings;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.eft.EftTransactionSource;
 import com.percyvalmasuku.txagg.ingestion.application.FetchSourceForCustomer;
@@ -56,6 +58,14 @@ public class IngestionConfig {
         IngestionProperties.Eft eft = properties.eft();
         return new EftTransactionSource(
                 new EftSourceSettings(eft.baseUrl(), eft.connectTimeout(), eft.responseTimeout()));
+    }
+
+    /** The cash-voucher adapter, with its own HTTP client and timeouts; closed with the context. */
+    @Bean
+    CashVoucherTransactionSource cashVoucherTransactionSource(IngestionProperties properties) {
+        IngestionProperties.CashVoucher cashVoucher = properties.cashVoucher();
+        return new CashVoucherTransactionSource(new CashVoucherSourceSettings(
+                cashVoucher.baseUrl(), cashVoucher.connectTimeout(), cashVoucher.responseTimeout()));
     }
 
     @Bean

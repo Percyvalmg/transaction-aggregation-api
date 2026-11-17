@@ -15,10 +15,14 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param scheduler the trigger of poll rounds
  * @param card how the {@code CARD} source is reached
  * @param eft how the {@code EFT} source is reached
+ * @param cashVoucher how the {@code CASH_VOUCHER} source is reached
  */
 @ConfigurationProperties("txagg.ingestion")
 public record IngestionProperties(
-        Duration cursorLease, Duration pollInterval, @DefaultValue Scheduler scheduler, Card card, Eft eft) {
+        Duration cursorLease, Duration pollInterval, @DefaultValue Scheduler scheduler,
+        Card card,
+        Eft eft,
+        CashVoucher cashVoucher) {
 
     public IngestionProperties {
         requirePositive(cursorLease, "txagg.ingestion.cursor-lease");
@@ -28,6 +32,9 @@ public record IngestionProperties(
         }
         if (eft == null) {
             throw new IllegalArgumentException("txagg.ingestion.eft.* must be set");
+        }
+        if (cashVoucher == null) {
+            throw new IllegalArgumentException("txagg.ingestion.cash-voucher.* must be set");
         }
     }
 
@@ -63,6 +70,22 @@ public record IngestionProperties(
             }
             requirePositive(connectTimeout, "txagg.ingestion.eft.connect-timeout");
             requirePositive(responseTimeout, "txagg.ingestion.eft.response-timeout");
+        }
+    }
+
+    /**
+     * @param baseUrl where the cash-voucher source is served
+     * @param connectTimeout longest wait for a connection to the cash-voucher source
+     * @param responseTimeout longest wait for the cash-voucher source's response
+     */
+    public record CashVoucher(URI baseUrl, Duration connectTimeout, Duration responseTimeout) {
+
+        public CashVoucher {
+            if (baseUrl == null) {
+                throw new IllegalArgumentException("txagg.ingestion.cash-voucher.base-url must be set");
+            }
+            requirePositive(connectTimeout, "txagg.ingestion.cash-voucher.connect-timeout");
+            requirePositive(responseTimeout, "txagg.ingestion.cash-voucher.response-timeout");
         }
     }
 

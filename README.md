@@ -67,10 +67,11 @@ if a password is missing.
   `docker compose down -v` before the next `up`.
 - Coming from a checkout older than these volumes (Story 1.8): run `docker compose down -v` once,
   then add `REGISTRY_DB_PASSWORD` to `.env` (see `.env.example`), or copy `.env.example` again.
-- Known issue: `mock-sources` keeps its data in memory. After it restarts, its card and EFT
-  records are generated again from the seed and the ingestion cursors are ahead of them, so new mock
-  records are stored only once the mock has generated past the old count; until then the EFT source
-  answers `400` (`EFT-400`) to the stored token. `docker compose down -v` avoids it.
+- Known issue: `mock-sources` keeps its data in memory. After it restarts, its card, EFT and
+  cash-voucher records are generated again from the seed and the ingestion cursors are ahead of
+  them, so new mock records are stored only once the mock has generated past the old count; until
+  then the EFT source answers `400` (`EFT-400`) to the stored token and the cash-voucher source
+  answers an empty list to the stored `sinceSeq`. `docker compose down -v` avoids it.
 
 ## Host ports
 
@@ -94,25 +95,37 @@ description in `contracts/src/main/resources/sources/`, and the three demo custo
 once, in `contracts/src/main/resources/fixtures/demo-customers.json`. The mock serves, from
 synthetic, in-memory data, the `CARD` source at `GET /card/transactions?customerId=…&page=…&size=…`
 and the `EFT` source at `GET /eft/customers/{customerId}/payments?limit=…&after=…`, where `after` is
-the opaque `next` token of the previous response (absent for the first batch). EFT records carry a
+the opaque `next` token of the previous response (absent for the first batch), and the
+`CASH_VOUCHER` source at `GET /cash-vouchers/events?accountRef=…&sinceSeq=…&max=…`, where `sinceSeq`
+is `0` for the first request and then the `lastSeq` of the previous response. EFT records carry a
 `DR`/`CR` indicator and a local South African `valueDateTime`; their references cover payroll, rent,
-SARS tax, own-account transfers, utilities, insurance, loan repayments and income. EFT `limit` is
-1 to 100 (default 25); a bad `after`, or one past the customer's current end, gets `400` with
-`errorCode` `EFT-400`. The seed (`TXAGG_MOCK_SEED`) fixes each record's id and amount, plus, for card,
-its merchant and masked card and, for EFT, its reference and counterparty; the times of the start-up
-records are counted back from the moment the mock starts. `POST /admin/emit` with a JSON body such as
+SARS tax, own-account transfers, utilities, insurance, loan repayments and income. EFT `limit` is 1
+to 100 (default 25); a bad `after`, or one past the customer's current end, gets `400` with
+`errorCode` `EFT-400`. Cash-voucher events are voucher purchases (`ISSUED`, money out) and
+redemptions (`REDEEMED`, money in) at synthetic retail and spaza outlets, with `value` a JSON number
+and the time in epoch milliseconds (`occurredAtEpochMs`); one `seq` numbers the events of every
+customer, so a customer's `seq` values are increasing but not contiguous. Cash-voucher `max` is 1 to
+500 (default 100); a `sinceSeq` past the end is not an error (no events, `lastSeq` echoes it); a
+missing or bad parameter gets `400` with `{"status":400,"detail":"…"}`. The seed (`TXAGG_MOCK_SEED`)
+fixes each record's id and amount, plus, for card, its merchant and masked card and, for EFT, its
+reference and counterparty; the times of the start-up records are counted back from the moment the
+mock starts. `POST /admin/emit` with a JSON body such as
 `{"source":"CARD","customerId":"…","count":3,"transactedAt":"2026-11-01T08:00:00Z"}` appends new
-records for a demo customer at the end of the source's arrival order (`"source":"EFT"` for EFT);
-`transactedAt` is optional and a past time stands for a late arrival. A background generator appends
-one record per demo customer and source every 20 seconds (`TXAGG_MOCK_GENERATOR_INTERVAL`), so new transactions appear without any
-request; `TXAGG_MOCK_GENERATOR_ENABLED=false` switches it off. `GET /admin/customers` lists, read-only,
-the customers the mock holds records for: `{"customers":["…","…","…"]}`.
+records for a demo customer at the end of the source's arrival order (`"source":"EFT"` for EFT,
+`"source":"CASH_VOUCHER"` for cash vouchers); `transactedAt` is optional and a past time stands for
+a late arrival. A background generator appends one record per demo customer and source every 20
+seconds (`TXAGG_MOCK_GENERATOR_INTERVAL`), so new transactions appear without any request;
+`TXAGG_MOCK_GENERATOR_ENABLED=false` switches it off. `GET /admin/customers` lists, read-only, the
+customers the mock holds records for: `{"customers":["…","…","…"]}`.
 
-`ingestion-service` collects card and EFT transactions on its own: every 30 seconds
+`ingestion-service` collects card, EFT and cash-voucher transactions on its own: every 30 seconds
 (`TXAGG_INGESTION_POLL_INTERVAL`) it reads each source for every registered customer from that
 customer's cursor for that source and stores only what is new. Each source has its own adapter with
-its own base URL and timeouts (`TXAGG_INGESTION_CARD_*`, `TXAGG_INGESTION_EFT_*`). EFT times are
-converted from South African time to UTC. `TXAGG_INGESTION_SCHEDULER_ENABLED=false` switches
+its own base URL and timeouts (`TXAGG_INGESTION_CARD_*`, `TXAGG_INGESTION_EFT_*`,
+`TXAGG_INGESTION_CASH_VOUCHER_*`). EFT times are converted from South African time to UTC;
+cash-voucher epoch milliseconds are read as UTC instants, `ISSUED` becomes a debit and `REDEEMED` a
+credit, and the description reads `Cash voucher purchase | <outlet>` or
+`Cash voucher redemption | <outlet>`. `TXAGG_INGESTION_SCHEDULER_ENABLED=false` switches
 polling off.
 
 Every stored transaction is published, and nothing else. Each newly stored transaction gets an
@@ -139,16 +152,18 @@ docker compose -f compose.yaml -f compose.e2e.yaml up --detach --wait   # start 
 
 The end-to-end suite runs only under `-Pe2e`, against a stack that is already running; it never
 starts or stops a container. `compose.e2e.yaml` switches the mock's background generator off, so
-each customer's card and EFT totals are fixed while the suite checks that the API reaches exactly
-their sum.
+each customer's card, EFT and cash-voucher totals are fixed while the suite checks that the API
+reaches exactly their sum.
 It follows the walkthrough above (a token from Keycloak on its host port, then `GET /transactions`),
-waits up to two minutes for every card and EFT record to arrive with no ingestion request made, and checks
+waits up to two minutes for every card, EFT and cash-voucher record to arrive with no ingestion
+request made, and checks
 that the fixture in `contracts`, the realm users' `customer_id`, `ingestion.customer_registry` and
 the mock's `GET /admin/customers` hold exactly the same customer ids. Start from an empty volume
 (`docker compose down -v` first) so the mock's totals and the stored rows match.
 
 The images must be built before the integration step: integration and contract tests run on the
-compose images, and the adapters' contract tests (`CardSourceContractIT`, `EftSourceContractIT`) run
+compose images, and the adapters' contract tests (`CardSourceContractIT`, `EftSourceContractIT`,
+`CashVoucherSourceContractIT`) run
 against the packaged `txagg/mock-sources:local` image, never a stub. Without it the test fails with
 "run `docker compose build mock-sources` first".
 
