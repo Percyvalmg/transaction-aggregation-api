@@ -1,0 +1,11 @@
+# Override for the end-to-end suite (e2e-tests):
+#
+#   docker compose -f compose.yaml -f compose.e2e.yaml up --build --wait
+#
+# The mock's background generator is off, so each customer's card total stays fixed while the suite
+# compares it with what the API lists.
+
+services:
+  mock-sources:
+    environment:
+      TXAGG_MOCK_GENERATOR_ENABLED: "false"

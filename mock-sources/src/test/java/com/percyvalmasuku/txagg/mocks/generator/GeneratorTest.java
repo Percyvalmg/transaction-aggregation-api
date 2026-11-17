@@ -12,6 +12,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.Nested;
@@ -66,6 +67,11 @@ class GeneratorTest {
                     @Override
                     public List<String> emit(UUID customerId, int count, Instant transactedAt) {
                         return List.of();
+                    }
+
+                    @Override
+                    public Set<UUID> customers() {
+                        return Set.of();
                     }
                 })
                 .withUserConfiguration(BackgroundGenerator.class);

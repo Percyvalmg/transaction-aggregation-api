@@ -4,7 +4,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.LongFunction;
@@ -42,6 +44,19 @@ final class CardTransactionStore {
             return List.copyOf(added);
         } finally {
             lock.writeLock().unlock();
+        }
+    }
+
+    /** The customers holding at least one record. */
+    Set<UUID> customers() {
+        lock.readLock().lock();
+        try {
+            return byCustomer.entrySet().stream()
+                    .filter(entry -> !entry.getValue().isEmpty())
+                    .map(Map.Entry::getKey)
+                    .collect(Collectors.toUnmodifiableSet());
+        } finally {
+            lock.readLock().unlock();
         }
     }
 

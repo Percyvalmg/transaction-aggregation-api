@@ -350,9 +350,25 @@ SPIKE-02 closed the questions SPIKE-01 left. These remain for the first platform
 
 | Question | Fallback if it fails |
 | --- | --- |
-| Does `docker compose up` behave as the Testcontainers runs did: PostgreSQL 18 volume path, start-up order, and a token from the host accepted by services inside the network? | Adjust compose only; AD-10 and AD-15 stay as written. |
+| Does `docker compose up` behave as the Testcontainers runs did: PostgreSQL 18 volume path, start-up order, and a token from the host accepted by services inside the network? | Adjust compose only; AD-10 and AD-15 stay as written. **Closed by Story 1.8, see below.** |
 | Do ingestion's contract tests run against the packaged `mock-sources` image within the build order? | Build the image in a preceding step of the same Maven run. |
 | Does the relay's own span link to the ingest trace in the OTLP backend? | Link spans by `eventId`. |
+
+**Compose behaviour, closed by Story 1.8 (2026-11-17).** It behaves as the Testcontainers runs did;
+AD-10 and AD-15 stand unchanged.
+
+- PostgreSQL 18 volume path: the volume at `/var/lib/postgresql` works; the image keeps its data in
+  `/var/lib/postgresql/18/docker`, and a restart on the existing volume skips the init script and
+  reruns every service's Flyway migrations as no-ops.
+- Start-up order: `depends_on` with `service_healthy` is enough; `docker compose up --wait` returns
+  with all nine services healthy and no service restarting.
+- Host-issued token: a token fetched from `http://localhost:${KEYCLOAK_PORT}` names that issuer and
+  is accepted by `query-api` inside the network (keys from `http://keycloak:8080`); `WalkthroughIT`
+  checks it on every CI run.
+- Compose changes made: restart persistence (Kafka log directory and Keycloak's data on named
+  volumes; Apicurio Registry on SQL storage in PostgreSQL, its own `registry` role and schema) and
+  `compose.e2e.yaml`, which switches the mock's generator off for the end-to-end suite. Existing dev
+  volumes need one `docker compose down -v`.
 
 ## Deferred
 

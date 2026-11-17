@@ -68,8 +68,14 @@ jobs:
       - name: Package and unit tests
         run: ./mvnw -B -ntp package
 
+      # Timed: with the next "Start the stack" it gives the cold start-up time (the runner has no
+      # image cache). Story 1.8 records it.
       - name: Images
-        run: docker compose build
+        shell: bash
+        run: |
+          start=$SECONDS
+          docker compose build
+          echo "::notice title=Images::built in $((SECONDS - start)) s"
 
       # Contract tests are *IT classes too: the card adapter's runs against the mock-sources image
       # built by the step above, never a stub. API tests (*ApiIT) have their own step below.
@@ -84,8 +90,14 @@ jobs:
           ./mvnw -B -ntp verify -pl query-api -am -DskipUnitTests=true
           -Dit.test='*ApiIT' -Dfailsafe.failIfNoSpecifiedTests=false
 
+      # The end-to-end override switches the mock's generator off, so card totals stay fixed while
+      # the suite compares them with the API.
       - name: Start the stack
-        run: docker compose up --detach --wait --wait-timeout 300
+        shell: bash
+        run: |
+          start=$SECONDS
+          docker compose -f compose.yaml -f compose.e2e.yaml up --detach --wait --wait-timeout 300
+          echo "::notice title=Cold start::every service healthy $((SECONDS - start)) s after up (add the Images step for the cold total)"
 
       # Removing either setting from compose.yaml must not leave CI green.
       - name: Registry rule and broker settings
@@ -102,8 +114,34 @@ jobs:
           echo "$auto_create"
           grep -qx ' *auto\.create\.topics\.enable=false' <<< "$auto_create"
 
+      # -am builds contracts, whose fixture the suite reads; unit tests ran in the first step.
       - name: End-to-end tests
-        run: ./mvnw -B -ntp -Pe2e -pl e2e-tests verify
+        run: ./mvnw -B -ntp -Pe2e -pl e2e-tests -am verify -DskipUnitTests=true
+
+      # Stopped without -v and started again on the same volumes: migrations, the realm import and
+      # topic declaration are safe to repeat, and topic, realm and schemas survive.
+      - name: Restart on existing volumes
+        shell: bash
+        run: |
+          docker compose down
+          start=$SECONDS
+          docker compose up --detach --wait --wait-timeout 300
+          echo "::notice title=Warm start::every service healthy $((SECONDS - start)) s after up"
+
+          # Captured first: grep -q stopping early would fail the pipe under pipefail.
+          keycloak_log=$(docker compose logs keycloak)
+          grep -q "Realm 'txagg' already exists. Import skipped" <<< "$keycloak_log"
+          topics=$(docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh \
+            --bootstrap-server localhost:9092 --list)
+          grep -qx 'txagg.transaction.ingested.v1' <<< "$topics"
+          artifacts=$(docker compose exec -T registry \
+            curl --fail --silent http://localhost:8080/apis/registry/v3/search/artifacts)
+          grep -q '"artifactId":"txagg.transaction.ingested.v1-value"' <<< "$artifacts"
+
+      - name: Probes after the restart
+        run: >-
+          ./mvnw -B -ntp -Pe2e -pl e2e-tests -am verify -DskipUnitTests=true
+          -Dit.test=SmokeIT -Dfailsafe.failIfNoSpecifiedTests=false
 
       - name: Container state and logs
         if: failure()

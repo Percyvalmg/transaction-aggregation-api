@@ -56,6 +56,7 @@ services:
       INGESTION_DB_PASSWORD: ${INGESTION_DB_PASSWORD:?Set INGESTION_DB_PASSWORD in .env (cp .env.example .env)}
       CATEGORISER_DB_PASSWORD: ${CATEGORISER_DB_PASSWORD:?Set CATEGORISER_DB_PASSWORD in .env (cp .env.example .env)}
       QUERY_DB_PASSWORD: ${QUERY_DB_PASSWORD:?Set QUERY_DB_PASSWORD in .env (cp .env.example .env)}
+      REGISTRY_DB_PASSWORD: ${REGISTRY_DB_PASSWORD:?Set REGISTRY_DB_PASSWORD in .env (cp .env.example .env)}
     volumes:
       # From PostgreSQL 18 the image keeps its data under /var/lib/postgresql/<major>.
       - postgres-data:/var/lib/postgresql
@@ -90,6 +91,11 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+      # Topics and offsets survive `docker compose down`. The image formats the directory on first
+      # start only: a later start finds it formatted under the same cluster id and carries on.
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka-data:/var/lib/kafka/data
     healthcheck:
       # Its own small heap: the probe JVM would otherwise inherit the broker's KAFKA_HEAP_OPTS.
       test: ["CMD-SHELL", "KAFKA_HEAP_OPTS=-Xmx64m /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
@@ -106,6 +112,16 @@ services:
     environment:
       # The registry enforces nothing by default (AD-15). Health is on the management port, 9000.
       APICURIO_RULES_GLOBAL_COMPATIBILITY: BACKWARD
+      # Schemas live in PostgreSQL, in the registry role's own schema, so they survive
+      # `docker compose down` along with the Kafka records that refer to them by id.
+      APICURIO_STORAGE_KIND: sql
+      APICURIO_STORAGE_SQL_KIND: postgresql
+      APICURIO_DATASOURCE_URL: jdbc:postgresql://postgres:5432/txagg
+      APICURIO_DATASOURCE_USERNAME: registry
+      APICURIO_DATASOURCE_PASSWORD: ${REGISTRY_DB_PASSWORD:?Set REGISTRY_DB_PASSWORD in .env (cp .env.example .env)}
+    depends_on:
+      postgres:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl --fail --silent --output /dev/null http://localhost:9000/health/ready"]
       interval: 10s
@@ -130,6 +146,9 @@ services:
       KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8180}
       JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=70
     volumes:
+      # The dev-mode H2 database lives under /opt/keycloak/data: on a restart the import finds the
+      # realm already there and skips it.
+      - keycloak-data:/opt/keycloak/data
       - ./infra/keycloak:/opt/keycloak/data/import:ro
     ports:
       - "127.0.0.1:${KEYCLOAK_PORT:-8180}:8080"
@@ -258,3 +277,5 @@ services:
 
 volumes:
   postgres-data:
+  kafka-data:
+  keycloak-data:

@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
@@ -52,6 +53,11 @@ public class CardMock implements SourceEmitter {
         return store.append(customerId, count, sequence -> factory.create(sequence, transactedAt)).stream()
                 .map(CardTransaction::transactionId)
                 .toList();
+    }
+
+    @Override
+    public Set<UUID> customers() {
+        return store.customers();
     }
 
     CardTransactionStore.Slice page(UUID customerId, int page, int size) {

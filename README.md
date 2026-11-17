@@ -6,27 +6,67 @@ reports healthy, and the business behaviour arrives story by story.
 
 ## Prerequisite
 
-Docker with Compose, and about 6 GB of memory available to Docker. No JDK is needed: the images
-build the code.
+Docker with Compose, with at least 6 GB of memory available to Docker (the containers' limits add
+up to about 5.2 GB; Docker Desktop's default of 8 GB is enough). No JDK is needed: the images build
+the code. The commands below use `curl`, `grep`, `cut` and `sed`.
 
-## Start
+## Run it
 
-```sh
-cp .env.example .env && docker compose up
-```
+From the repository root, in order. Keycloak answers on host port **8180**, `query-api` on host
+port **8080**.
+
+1. Start everything and wait until every service is healthy:
+
+   ```sh
+   cp .env.example .env && docker compose up --detach --wait
+   ```
+
+   The first start builds the four application images in one shared build stage: expect
+   about 5 to 10 minutes on a laptop or a CI runner. Later starts, with the images built, take under a minute.
+
+2. Get a token for the demo user `demo-spaza` from Keycloak (host port 8180). The password is
+   `KEYCLOAK_DEMO_PASSWORD` from `.env`:
+
+   ```sh
+   TOKEN=$(curl -s http://localhost:8180/realms/txagg/protocol/openid-connect/token \
+     -d grant_type=password -d client_id=txagg-cli -d username=demo-spaza \
+     --data-urlencode "password=$(grep '^KEYCLOAK_DEMO_PASSWORD=' .env | cut -d= -f2-)" \
+     | sed -E 's/.*"access_token":"([^"]+)".*/\1/')
+   ```
+
+3. List that customer's transactions from `query-api` (host port 8080):
+
+   ```sh
+   curl -i http://localhost:8080/transactions -H "Authorization: Bearer $TOKEN"
+   ```
+
+   The answer is `200` with the customer's card transactions, newest first, each with
+   `"categorisationStatus":"PENDING"` and `"category":null`: they await categorisation. Nobody asks
+   for them: `ingestion-service` polls the card source every 30 seconds, so within about a minute
+   of the start the list fills; until then `items` is empty. The token lasts 15 minutes; run step 2
+   again for a new one. `demo-salon` and `demo-courier` are the other demo users, each seeing only
+   their own transactions.
 
 `.env.example` holds throwaway, local-only values. Compose stops with a message naming the variable
-if a password is missing. The first start builds the four application images in one shared build
-stage and takes a few minutes; later starts take well under a minute.
+if a password is missing.
 
-`docker compose down` stops the stack and removes its containers. Only PostgreSQL has a volume:
-Kafka topics, registry schemas, Keycloak data and the traces and metrics in Grafana are lost on
-`down`. `docker compose down -v` deletes the PostgreSQL data as well.
+### Stop, restart and reset
 
+- `docker compose down` stops the stack and removes its containers. PostgreSQL, Kafka and Keycloak
+  keep their data in named volumes (the schema registry keeps its schemas in PostgreSQL), so the
+  next `docker compose up` starts on the same transactions, topics, schemas and realm. Only the
+  traces and metrics in Grafana are lost.
+- `docker compose down -v` deletes the volumes too: it resets all data, and the next start begins
+  from an empty database, a fresh realm import and new topics.
 - After changing source code, rebuild the images: `docker compose up --build`.
 - The database roles and their passwords are created once, on an empty volume. Changing a
   `*_DB_PASSWORD` (or `POSTGRES_PASSWORD`) in `.env` after the first start needs
   `docker compose down -v` before the next `up`.
+- Coming from a checkout older than these volumes (Story 1.8): run `docker compose down -v` once,
+  then add `REGISTRY_DB_PASSWORD` to `.env` (see `.env.example`), or copy `.env.example` again.
+- Known issue: `mock-sources` keeps its data in memory. After it restarts, its card records are
+  generated again from the seed and the ingestion cursor is ahead of them, so new mock records are
+  stored only once the mock has generated past the old count. `docker compose down -v` avoids it.
 
 ## Host ports
 
@@ -55,7 +95,8 @@ start-up records are counted back from the moment the mock starts. `POST /admin/
 records for a demo customer at the end of the source's arrival order; `transactedAt` is optional
 and a past time stands for a late arrival. A background generator appends one record per demo
 customer every 20 seconds (`TXAGG_MOCK_GENERATOR_INTERVAL`), so new transactions appear without any
-request; `TXAGG_MOCK_GENERATOR_ENABLED=false` switches it off.
+request; `TXAGG_MOCK_GENERATOR_ENABLED=false` switches it off. `GET /admin/customers` lists, read-only,
+the customers the mock holds records for: `{"customers":["…","…","…"]}`.
 
 `ingestion-service` collects card transactions on its own: every 30 seconds
 (`TXAGG_INGESTION_POLL_INTERVAL`) it reads the card source for every registered customer from that
@@ -80,9 +121,18 @@ For development, with JDK 25 (Temurin) and Docker. The order is the one CI uses.
 ./mvnw -B package                           # package and unit tests
 docker compose build                        # images
 ./mvnw -B verify -DskipUnitTests=true       # integration and contract tests (Testcontainers)
-docker compose up --detach --wait           # start the stack
-./mvnw -B -Pe2e -pl e2e-tests verify        # end-to-end tests against the running stack
+docker compose -f compose.yaml -f compose.e2e.yaml up --detach --wait   # start the stack
+./mvnw -B -Pe2e -pl e2e-tests -am verify    # end-to-end tests against the running stack
 ```
+
+The end-to-end suite runs only under `-Pe2e`, against a stack that is already running; it never
+starts or stops a container. `compose.e2e.yaml` switches the mock's background generator off, so
+each customer's card total is fixed while the suite checks that the API reaches exactly that count.
+It follows the walkthrough above (a token from Keycloak on its host port, then `GET /transactions`),
+waits up to two minutes for every card record to arrive with no ingestion request made, and checks
+that the fixture in `contracts`, the realm users' `customer_id`, `ingestion.customer_registry` and
+the mock's `GET /admin/customers` hold exactly the same customer ids. Start from an empty volume
+(`docker compose down -v` first) so the card totals and the stored rows match.
 
 The images must be built before the integration step: integration and contract tests run on the
 compose images, and the card adapter's contract test (`CardSourceContractIT`) runs against the

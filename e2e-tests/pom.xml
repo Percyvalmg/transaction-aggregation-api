@@ -16,6 +16,17 @@
   <description>Cross-service suite. Runs only under -Pe2e, against a compose stack that is already running.</description>
 
   <dependencies>
+    <!-- The demo customer fixture, read from the contracts jar as every service reads it. -->
+    <dependency>
+      <groupId>com.percyvalmasuku.txagg</groupId>
+      <artifactId>contracts</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>tools.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
