@@ -30,6 +30,9 @@ class IngestionPropertiesTest {
         yaml.put("txagg.ingestion.card.base-url", "http://mock-sources:8080");
         yaml.put("txagg.ingestion.card.connect-timeout", "2s");
         yaml.put("txagg.ingestion.card.response-timeout", "5s");
+        yaml.put("txagg.ingestion.eft.base-url", "http://mock-sources:8080");
+        yaml.put("txagg.ingestion.eft.connect-timeout", "2s");
+        yaml.put("txagg.ingestion.eft.response-timeout", "5s");
         return yaml;
     }
 
@@ -57,7 +60,10 @@ class IngestionPropertiesTest {
                         "TXAGG_INGESTION_SCHEDULER_ENABLED", "false",
                         "TXAGG_INGESTION_CARD_BASE_URL", "http://localhost:8082",
                         "TXAGG_INGESTION_CARD_CONNECT_TIMEOUT", "300ms",
-                        "TXAGG_INGESTION_CARD_RESPONSE_TIMEOUT", "750ms"),
+                        "TXAGG_INGESTION_CARD_RESPONSE_TIMEOUT", "750ms",
+                        "TXAGG_INGESTION_EFT_BASE_URL", "http://localhost:8083",
+                        "TXAGG_INGESTION_EFT_CONNECT_TIMEOUT", "400ms",
+                        "TXAGG_INGESTION_EFT_RESPONSE_TIMEOUT", "900ms"),
                 yaml());
 
         assertThat(properties.cursorLease()).isEqualTo(Duration.ofSeconds(45));
@@ -66,6 +72,9 @@ class IngestionPropertiesTest {
         assertThat(properties.card().baseUrl()).isEqualTo(URI.create("http://localhost:8082"));
         assertThat(properties.card().connectTimeout()).isEqualTo(Duration.ofMillis(300));
         assertThat(properties.card().responseTimeout()).isEqualTo(Duration.ofMillis(750));
+        assertThat(properties.eft().baseUrl()).isEqualTo(URI.create("http://localhost:8083"));
+        assertThat(properties.eft().connectTimeout()).isEqualTo(Duration.ofMillis(400));
+        assertThat(properties.eft().responseTimeout()).isEqualTo(Duration.ofMillis(900));
     }
 
     @Test
@@ -78,6 +87,9 @@ class IngestionPropertiesTest {
         assertThat(properties.card().baseUrl()).isEqualTo(URI.create("http://mock-sources:8080"));
         assertThat(properties.card().connectTimeout()).isEqualTo(Duration.ofSeconds(2));
         assertThat(properties.card().responseTimeout()).isEqualTo(Duration.ofSeconds(5));
+        assertThat(properties.eft().baseUrl()).isEqualTo(URI.create("http://mock-sources:8080"));
+        assertThat(properties.eft().connectTimeout()).isEqualTo(Duration.ofSeconds(2));
+        assertThat(properties.eft().responseTimeout()).isEqualTo(Duration.ofSeconds(5));
     }
 
     @Test
@@ -93,20 +105,32 @@ class IngestionPropertiesTest {
         "txagg.ingestion.cursor-lease",
         "txagg.ingestion.poll-interval",
         "txagg.ingestion.card.connect-timeout",
-        "txagg.ingestion.card.response-timeout"
+        "txagg.ingestion.card.response-timeout",
+        "txagg.ingestion.eft.connect-timeout",
+        "txagg.ingestion.eft.response-timeout"
     })
     void zeroOrNegativeDurationIsRefused(String property) {
         for (String value : List.of("0s", "-1s")) {
-            assertThatThrownBy(() -> bind(Map.of(), yamlWith(property, value)))
+            Map<String, Object> yaml = yamlWith(property, value);
+            assertThatThrownBy(() -> bind(Map.of(), yaml))
                     .as("%s=%s", property, value)
                     .isInstanceOf(BindException.class);
         }
     }
 
-    @Test
-    void missingCardBaseUrlIsRefused() {
+    @ParameterizedTest
+    @ValueSource(strings = {"txagg.ingestion.card.base-url", "txagg.ingestion.eft.base-url"})
+    void missingBaseUrlIsRefused(String property) {
         Map<String, Object> yaml = yaml();
-        yaml.remove("txagg.ingestion.card.base-url");
+        yaml.remove(property);
+
+        assertThatThrownBy(() -> bind(Map.of(), yaml)).isInstanceOf(BindException.class);
+    }
+
+    @Test
+    void missingEftSettingsAreRefused() {
+        Map<String, Object> yaml = yaml();
+        yaml.keySet().removeIf(key -> key.startsWith("txagg.ingestion.eft."));
 
         assertThatThrownBy(() -> bind(Map.of(), yaml)).isInstanceOf(BindException.class);
     }

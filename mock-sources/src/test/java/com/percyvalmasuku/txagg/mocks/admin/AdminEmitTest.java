@@ -84,12 +84,29 @@ class AdminEmitTest {
         assertThat(http.cardTotal(otherCustomer)).isEqualTo(before + 1000);
     }
 
+    @Test
+    void eftRecordsAreEmittedAtTheEndOfTheEftSourceOnly() {
+        List<String> before = eftIds(http.allEftRecords(customer, 100));
+        long cardBefore = http.cardTotal(customer);
+
+        HttpResponse<String> response = emit("""
+                {"source":"EFT","customerId":"%s","count":2}""".formatted(customer));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(json(response).path("source").asString()).isEqualTo("EFT");
+        List<String> emitted = strings(json(response).path("transactionIds"));
+        assertThat(emitted).hasSize(2).allMatch(id -> id.startsWith("EFT-")).doesNotContainAnyElementsOf(before);
+        List<String> after = eftIds(http.allEftRecords(customer, 100));
+        assertThat(after.subList(0, before.size())).isEqualTo(before);
+        assertThat(after.subList(before.size(), after.size())).isEqualTo(emitted);
+        assertThat(http.cardTotal(customer)).isEqualTo(cardBefore);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
         "{\"source\":\"BANK\",\"customerId\":\"%1$s\",\"count\":1}",
         "{\"source\":\"card\",\"customerId\":\"%1$s\",\"count\":1}",
         "{\"customerId\":\"%1$s\",\"count\":1}",
-        "{\"source\":\"EFT\",\"customerId\":\"%1$s\",\"count\":1}",
         "{\"source\":\"CASH_VOUCHER\",\"customerId\":\"%1$s\",\"count\":1}",
         "{\"source\":\"POS\",\"customerId\":\"%1$s\",\"count\":1}",
         "{\"source\":\"CARD\",\"customerId\":\"%2$s\",\"count\":1}",
@@ -106,6 +123,7 @@ class AdminEmitTest {
     void refusedRequestAppendsNothing(String template) {
         UUID stranger = UUID.randomUUID();
         long before = http.cardTotal(customer);
+        long eftBefore = http.eftTotal(customer);
 
         HttpResponse<String> response = emit(template.formatted(customer, stranger));
 
@@ -113,6 +131,8 @@ class AdminEmitTest {
         assertThat(json(response).path("reason").asString()).isNotBlank();
         assertThat(http.cardTotal(customer)).isEqualTo(before);
         assertThat(http.cardTotal(stranger)).isZero();
+        assertThat(http.eftTotal(customer)).isEqualTo(eftBefore);
+        assertThat(http.eftTotal(stranger)).isZero();
     }
 
     private HttpResponse<String> emit(String body) {
@@ -121,6 +141,10 @@ class AdminEmitTest {
 
     private static List<String> ids(List<JsonNode> records) {
         return records.stream().map(cardRecord -> cardRecord.path("transactionId").asString()).toList();
+    }
+
+    private static List<String> eftIds(List<JsonNode> records) {
+        return records.stream().map(eftRecord -> eftRecord.path("paymentId").asString()).toList();
     }
 
     private static List<String> strings(JsonNode array) {

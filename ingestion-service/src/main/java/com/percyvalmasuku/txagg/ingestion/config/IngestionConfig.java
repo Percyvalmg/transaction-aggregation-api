@@ -7,6 +7,8 @@ import com.percyvalmasuku.txagg.ingestion.adapter.in.scheduler.RelayScheduler;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.messaging.KafkaOutboxRelay;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.card.CardSourceSettings;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.card.CardTransactionSource;
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.eft.EftSourceSettings;
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.eft.EftTransactionSource;
 import com.percyvalmasuku.txagg.ingestion.application.FetchSourceForCustomer;
 import com.percyvalmasuku.txagg.ingestion.application.IngestionStore;
 import com.percyvalmasuku.txagg.ingestion.application.OutboxRelay;
@@ -46,6 +48,14 @@ public class IngestionConfig {
         IngestionProperties.Card card = properties.card();
         return new CardTransactionSource(
                 new CardSourceSettings(card.baseUrl(), card.connectTimeout(), card.responseTimeout()));
+    }
+
+    /** The EFT adapter, with its own HTTP client and timeouts; closed with the context. */
+    @Bean
+    EftTransactionSource eftTransactionSource(IngestionProperties properties) {
+        IngestionProperties.Eft eft = properties.eft();
+        return new EftTransactionSource(
+                new EftSourceSettings(eft.baseUrl(), eft.connectTimeout(), eft.responseTimeout()));
     }
 
     @Bean

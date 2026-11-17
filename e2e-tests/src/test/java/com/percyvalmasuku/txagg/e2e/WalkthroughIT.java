@@ -20,11 +20,11 @@ import tools.jackson.databind.JsonNode;
 /**
  * The README walkthrough, as a reviewer runs it: a token from Keycloak through its host address,
  * then {@code GET /transactions} on {@code query-api}. The suite makes no ingestion request: card
- * records reach the API through the mock, the scheduled ingestion, the outbox, Kafka and the read
- * model on their own.
+ * and EFT records reach the API through the mock, the scheduled ingestion, the outbox, Kafka and the
+ * read model on their own.
  *
  * <p>Needs the stack started with {@code compose.e2e.yaml}: with the mock's generator off, each
- * customer's card total is fixed and the API must reach exactly that count.
+ * customer's card and EFT totals are fixed and the API must reach exactly their sum.
  */
 class WalkthroughIT {
 
@@ -34,7 +34,7 @@ class WalkthroughIT {
     private static final int PAGE_LIMIT = 200;
 
     @Test
-    void reviewerTokenFromTheHostIsAcceptedAndListsPendingCardTransactions() {
+    void reviewerTokenFromTheHostIsAcceptedAndListsPendingTransactions() {
         String token = Keycloak.userToken("demo-spaza");
         assertThat(Keycloak.claims(token).path("iss").asString())
                 .as("issuer of the host-issued token")
@@ -59,14 +59,17 @@ class WalkthroughIT {
         assertAwaitingCategorisation(items);
     }
 
-    @ParameterizedTest(name = "{0}: every card record reaches the API with no request")
+    @ParameterizedTest(name = "{0}: every card and EFT record reaches the API with no request")
     @ValueSource(strings = {"demo-spaza", "demo-salon", "demo-courier"})
-    void everyCardRecordOfTheCustomerArrivesWithNoRequest(String username) {
+    void everyCardAndEftRecordOfTheCustomerArrivesWithNoRequest(String username) {
         String token = Keycloak.userToken(username);
         String customerId = Keycloak.claims(token).path("customer_id").asString();
         assertThat(customerId).as("customer_id claim of %s", username).isNotBlank();
-        long expected = mockCardTotal(customerId);
-        assertThat(expected).as("card records the mock holds for %s", username).isPositive();
+        long card = mockCardTotal(customerId);
+        long eft = mockEftTotal(customerId);
+        assertThat(card).as("card records the mock holds for %s", username).isPositive();
+        assertThat(eft).as("EFT records the mock holds for %s", username).isPositive();
+        long expected = card + eft;
 
         List<JsonNode> items = List.of();
         Instant deadline = Instant.now().plus(ARRIVAL_TIMEOUT);
@@ -79,7 +82,7 @@ class WalkthroughIT {
         }
 
         if (items.size() != expected) {
-            fail("customer %s (%s): the API lists %d transactions, the mock holds %d card records, after %s."
+            fail("customer %s (%s): the API lists %d transactions, the mock holds %d card and EFT records, after %s."
                             + " The stack must start on empty volumes with the generator off:"
                             + " docker compose down -v, then"
                             + " docker compose -f compose.yaml -f compose.e2e.yaml up --detach --wait",
@@ -87,11 +90,14 @@ class WalkthroughIT {
         }
         assertAwaitingCategorisation(items);
         assertThat(items).extracting(item -> item.path("id").asString()).doesNotHaveDuplicates();
+        assertThat(items.stream().filter(item -> "EFT".equals(item.path("source").asString())).count())
+                .as("EFT transactions of %s", username)
+                .isEqualTo(eft);
     }
 
     private static void assertAwaitingCategorisation(List<JsonNode> items) {
         assertThat(items).isNotEmpty().allSatisfy(item -> {
-            assertThat(item.path("source").asString()).isEqualTo("CARD");
+            assertThat(item.path("source").asString()).isIn("CARD", "EFT");
             assertThat(item.path("categorisationStatus").asString()).isEqualTo("PENDING");
             assertThat(item.has("category")).as("category written, not omitted").isTrue();
             assertThat(item.path("category").isNull()).as("category is null").isTrue();
@@ -124,5 +130,22 @@ class WalkthroughIT {
                 Stack.get(Stack.mockSources() + "/card/transactions?customerId=" + customerId + "&size=1");
         assertThat(response.statusCode()).as("mock card total").isEqualTo(200);
         return Stack.json(response).path("totalElements").asLong();
+    }
+
+    /** The customer's EFT records, following the mock's continuation tokens to the end. */
+    private static long mockEftTotal(String customerId) {
+        long total = 0;
+        String after = null;
+        while (true) {
+            HttpResponse<String> response = Stack.get(Stack.mockSources() + "/eft/customers/" + customerId
+                    + "/payments?limit=100" + (after == null ? "" : "&after=" + URLEncoder.encode(after, StandardCharsets.UTF_8)));
+            assertThat(response.statusCode()).as("mock EFT batch").isEqualTo(200);
+            JsonNode batch = Stack.json(response);
+            if (batch.path("items").isEmpty()) {
+                return total;
+            }
+            total += batch.path("items").size();
+            after = batch.path("next").asString();
+        }
     }
 }

@@ -11,6 +11,7 @@ import com.percyvalmasuku.txagg.mocks.fixture.DemoCustomers;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -101,20 +102,22 @@ class GeneratorTest {
         void recordsKeepArrivingForEveryDemoCustomerWithoutAnyRequest() {
             TestHttp http = new TestHttp(port);
             List<UUID> customers = DemoCustomers.load();
-            List<Long> before = customers.stream().map(http::cardTotal).toList();
+            List<Long> before = totals(http, customers);
 
             long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
             boolean grown = false;
             while (!grown && System.nanoTime() < deadline) {
                 LockSupport.parkNanos(SHORT_INTERVAL.toNanos());
-                List<Long> now = customers.stream().map(http::cardTotal).toList();
+                List<Long> now = totals(http, customers);
                 grown = true;
-                for (int i = 0; i < customers.size(); i++) {
+                for (int i = 0; i < now.size(); i++) {
                     grown &= now.get(i) >= before.get(i) + 2;
                 }
             }
 
-            assertThat(grown).as("every demo customer received at least two generated records").isTrue();
+            assertThat(grown)
+                    .as("every demo customer received at least two generated card and EFT records")
+                    .isTrue();
         }
     }
 
@@ -134,12 +137,19 @@ class GeneratorTest {
         void nothingIsAppended() {
             TestHttp http = new TestHttp(port);
             List<UUID> customers = DemoCustomers.load();
-            List<Long> before = customers.stream().map(http::cardTotal).toList();
+            List<Long> before = totals(http, customers);
 
             LockSupport.parkNanos(SHORT_INTERVAL.multipliedBy(5).toNanos());
 
             assertThat(context.getBeanNamesForType(BackgroundGenerator.class)).isEmpty();
-            assertThat(customers.stream().map(http::cardTotal).toList()).isEqualTo(before);
+            assertThat(totals(http, customers)).isEqualTo(before);
         }
+    }
+
+    /** Each customer's card total, then each customer's EFT total. */
+    private static List<Long> totals(TestHttp http, List<UUID> customers) {
+        List<Long> totals = new ArrayList<>(customers.stream().map(http::cardTotal).toList());
+        totals.addAll(customers.stream().map(http::eftTotal).toList());
+        return totals;
     }
 }
