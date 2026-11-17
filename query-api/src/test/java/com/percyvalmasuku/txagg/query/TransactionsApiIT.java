@@ -18,6 +18,7 @@ import java.util.Base64;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -266,7 +267,7 @@ class TransactionsApiIT {
     }
 
     static Stream<Object> notUuidClaims() {
-        return Stream.of("customer-a", "1-1-1-1-1", 12345);
+        return Stream.of("customer-a", "1-1-1-1-1", 12345, UUID.randomUUID().toString().toUpperCase(Locale.ROOT));
     }
 
     @ParameterizedTest

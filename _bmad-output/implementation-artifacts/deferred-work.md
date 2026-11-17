@@ -39,3 +39,12 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-5-every-stored-transaction-is-published-and-nothing-else.md`
   summary: `OutboxRelayIT.unreachableBrokerWithNoMetadataFailsTheBatchWithinTheSendTimeout` can hang the CI integration step (flaky; found in Story 1.8 CI run 44093166667, attempt 1).
   evidence: With `txagg.kafka.bootstrap-servers=localhost:9` the `txagg-ingestion-health` AdminClient rebootstraps in a tight loop (~15,000 "Rebootstrapping with Cluster(... localhost:9 ...)" log lines in 23 s); the job log went silent at 13:32:47 and the step ran 26+ min against a normal ~4.5 min until cancelled. Same code passed in runs 44087490481 and 44089899943. Fix candidates: give the health AdminClient `reconnect.backoff.ms`/`retry.backoff.ms` (or close it with a short timeout) so an unreachable broker neither floods logs nor blocks context close; add a JUnit `@Timeout` to the test so a hang fails fast.
+
+## Deferred from: code review of epic-1-context (query-api group) (2026-11-17)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-6-ingested-transactions-appear-in-the-read-model.md`
+  summary: A partition held by unlimited retries is invisible: no retry counter, consumer-lag metric or health detail, and readiness stays UP (medium).
+  evidence: `ReadModelConfig.unlimitedBackOff` retries for as long as it takes, by design (AD-6). Readiness checks only `db` and broker reachability, so a projection stuck for hours reports healthy. Belongs with Epic 7 observability: a lag gauge or a health contributor that degrades after N consecutive failures.
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-7-a-customer-lists-their-own-transactions-with-a-token.md`
+  summary: An encoded slash (`%2F`) in a path is refused by Tomcat with its own HTML 400 before the application runs, so it gets no problem body (low).
+  evidence: Recorded only in the Story 1.7 Implementation Notes, not as a known issue. Fixing it needs Tomcat's `encodedSolidusHandling` (connector customiser) set to pass the request through to the firewall, which then answers `bad-request`.

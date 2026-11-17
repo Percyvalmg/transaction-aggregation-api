@@ -93,8 +93,19 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(code.status()).headers(headers).body(body);
     }
 
-    /** The exception class only: messages of Spring's exceptions may carry request values. */
+    /**
+     * The exception class and that of its root cause only: messages of Spring's exceptions may carry
+     * request values.
+     */
     private static void logFailure(Exception ex) {
-        log.atError().setMessage("Request failed").addKeyValue("exception", ex.getClass().getName()).log();
+        Throwable root = ex;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        log.atError()
+                .setMessage("Request failed")
+                .addKeyValue("exception", ex.getClass().getName())
+                .addKeyValue("rootCause", root.getClass().getName())
+                .log();
     }
 }

@@ -14,14 +14,18 @@ public final class CurrentCustomer {
 
     private CurrentCustomer() {}
 
-    /** The claim as a UUID, empty when absent or not a canonical UUID. */
+    /**
+     * The claim as a UUID, empty when absent or not a canonical lower-case UUID string, the form
+     * every id takes in this system (AD-5).
+     */
     public static Optional<UUID> from(Jwt jwt) {
         if (jwt == null || !(jwt.getClaims().get(CLAIM) instanceof String value)) {
             return Optional.empty();
         }
         try {
             UUID id = UUID.fromString(value);
-            return id.toString().equalsIgnoreCase(value) ? Optional.of(id) : Optional.empty();
+            // UUID.toString is canonical and lower-case: an upper-case or abbreviated form differs.
+            return id.toString().equals(value) ? Optional.of(id) : Optional.empty();
         } catch (IllegalArgumentException _) {
             return Optional.empty();
         }

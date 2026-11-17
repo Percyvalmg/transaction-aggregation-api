@@ -43,6 +43,11 @@ public record ReadTransaction(
     /** The scale of {@code numeric(19,4)}. */
     public static final int AMOUNT_SCALE = 4;
 
+    /** The range of PostgreSQL {@code timestamptz}: 4713 BC to 294276 AD. */
+    public static final Instant EARLIEST = Instant.parse("-4713-11-24T00:00:00Z");
+
+    public static final Instant LATEST = Instant.parse("+294276-12-31T23:59:59.999999Z");
+
     private static final int AMOUNT_INTEGER_DIGITS = 15;
     private static final Pattern CURRENCY_CODE = Pattern.compile("[A-Z]{3}");
     private static final Pattern MCC_DIGITS = Pattern.compile("\\d{4}");
@@ -69,6 +74,13 @@ public record ReadTransaction(
         require(status, "status");
         if (sourceTxnId.isBlank()) {
             throw new IllegalArgumentException("sourceTxnId must not be blank");
+        }
+        // PostgreSQL text holds no NUL and timestamptz no instant outside its range: a value the
+        // database would refuse is refused here, so the event is dead-lettered, not retried forever.
+        requireNoNul(sourceTxnId, "sourceTxnId");
+        requireNoNul(description, "description");
+        if (transactedAt.isBefore(EARLIEST) || transactedAt.isAfter(LATEST)) {
+            throw new IllegalArgumentException("transactedAt is outside the range the read model can store");
         }
         amount = amount(amount);
         if (!CURRENCY_CODE.matcher(currency).matches()) {
@@ -126,6 +138,12 @@ public record ReadTransaction(
             throw new IllegalArgumentException("amount must have at most " + AMOUNT_INTEGER_DIGITS + " integer digits");
         }
         return scaled;
+    }
+
+    private static void requireNoNul(String value, String name) {
+        if (value.indexOf('\0') >= 0) {
+            throw new IllegalArgumentException(name + " must not contain a NUL character");
+        }
     }
 
     private static void require(Object value, String name) {

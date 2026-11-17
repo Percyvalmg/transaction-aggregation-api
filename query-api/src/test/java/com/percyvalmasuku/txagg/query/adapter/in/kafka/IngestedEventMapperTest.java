@@ -183,4 +183,24 @@ class IngestedEventMapperTest {
             assertThatThrownBy(() -> map(invalid)).isInstanceOf(InvalidEventException.class);
         }
     }
+
+    @Test
+    void textWithANulCharacterIsInvalid() {
+        TransactionIngested nulDescription = event(t -> t.setDescription("Synthetic\u0000purchase"));
+        TransactionIngested nulId = event(t -> t.setSourceTxnId("C-\u00001"));
+
+        assertThatThrownBy(() -> map(nulDescription)).isInstanceOf(InvalidEventException.class)
+                .hasMessageContaining("description");
+        assertThatThrownBy(() -> map(nulId)).isInstanceOf(InvalidEventException.class)
+                .hasMessageContaining("sourceTxnId");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"+300000-01-01T00:00:00Z", "-5000-01-01T00:00:00Z"})
+    void anInstantTheReadModelCannotHoldIsInvalid(String instant) {
+        TransactionIngested event = event(t -> t.setTransactedAt(Instant.parse(instant)));
+
+        assertThatThrownBy(() -> map(event)).isInstanceOf(InvalidEventException.class)
+                .hasMessageContaining("transactedAt");
+    }
 }
