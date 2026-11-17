@@ -1,6 +1,7 @@
 package com.percyvalmasuku.txagg.query;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import com.percyvalmasuku.txagg.contracts.Topics;
@@ -20,6 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -44,7 +46,8 @@ class LateTopicIT {
     @Test
     void serviceStaysLiveWithoutTheTopicAndConsumesOnceItIsCreated() throws Exception {
         try (Admin admin = Messaging.admin(KAFKA)) {
-            assertThat(admin.listTopics().names().get().contains(Topics.TRANSACTION_INGESTED)).isFalse();
+            assertThatThrownBy(() -> admin.describeTopics(List.of(Topics.TRANSACTION_INGESTED)).allTopicNames().get())
+                    .hasCauseInstanceOf(UnknownTopicOrPartitionException.class);
         }
         Map<String, Object> properties = new HashMap<>(DATABASE.properties());
         properties.put("txagg.kafka.bootstrap-servers", KAFKA.getBootstrapServers());
