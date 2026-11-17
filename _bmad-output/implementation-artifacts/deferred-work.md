@@ -52,6 +52,15 @@
   summary: A local timestamp in a DST overlap or gap is silently resolved (`LocalDateTime.atZone`), although the `CanonicalCandidate` javadoc says "read unambiguously" (medium, not reachable yet).
   evidence: `CanonicalCandidate.readInstant` line 163. The card adapter passes `localZone = null`, so Epic 1 never reaches this. The first source with local times (EFT/POS, Epic 2) will. Reject when `zone.getRules().getValidOffsets(ldt).size() != 1`, or document the chosen resolution.
 
+## Deferred from: code review of epic-1-context (query-api group) (2026-11-17)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-6-ingested-transactions-appear-in-the-read-model.md`
+  summary: A partition held by unlimited retries is invisible: no retry counter, consumer-lag metric or health detail, and readiness stays UP (medium).
+  evidence: `ReadModelConfig.unlimitedBackOff` retries for as long as it takes, by design (AD-6). Readiness checks only `db` and broker reachability, so a projection stuck for hours reports healthy. Belongs with Epic 7 observability: a lag gauge or a health contributor that degrades after N consecutive failures.
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-7-a-customer-lists-their-own-transactions-with-a-token.md`
+  summary: An encoded slash (`%2F`) in a path is refused by Tomcat with its own HTML 400 before the application runs, so it gets no problem body (low).
+  evidence: Recorded only in the Story 1.7 Implementation Notes, not as a known issue. Fixing it needs Tomcat's `encodedSolidusHandling` (connector customiser) set to pass the request through to the firewall, which then answers `bad-request`.
+
 ## Deferred from: code review of epic-1-context (platform group) (2026-11-17)
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-1-system-starts-with-one-command.md`

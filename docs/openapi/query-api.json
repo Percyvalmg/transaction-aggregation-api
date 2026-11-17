@@ -59,7 +59,7 @@
             }
           },
           "400" : {
-            "description" : "invalid-parameter or unsupported-api-version",
+            "description" : "invalid-parameter, unsupported-api-version or bad-request",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -79,7 +79,7 @@
             }
           },
           "403" : {
-            "description" : "forbidden: the token has no customer_id claim holding a UUID",
+            "description" : "forbidden: the token has no customer_id claim holding a lower-case UUID",
             "content" : {
               "application/problem+json" : {
                 "schema" : {
@@ -100,6 +100,16 @@
           },
           "500" : {
             "description" : "internal-error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "service-unavailable: the database or the token key set is out of reach; retry later",
             "content" : {
               "application/problem+json" : {
                 "schema" : {

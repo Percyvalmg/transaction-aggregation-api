@@ -47,7 +47,10 @@ class PageCursorTest {
     @ParameterizedTest
     @ValueSource(strings = {
         "junk", "junk|junk", "2026-11-16T23:30:00Z", "2026-11-16T23:30:00Z|", "2026-11-16T23:30:00Z|1-1-1-1-1",
-        "yesterday|6c688ae1-6791-470c-a79a-239229365de3", "2026-11-16T23:30:00Z|6c688ae1-6791-470c-a79a-239229365de3|x"
+        "yesterday|6c688ae1-6791-470c-a79a-239229365de3", "2026-11-16T23:30:00Z|6c688ae1-6791-470c-a79a-239229365de3|x",
+        // Instants Java reads but the read model cannot hold.
+        "+300000-01-01T00:00:00Z|6c688ae1-6791-470c-a79a-239229365de3",
+        "-5000-01-01T00:00:00Z|6c688ae1-6791-470c-a79a-239229365de3"
     })
     void refusesValidBase64OfJunk(String plain) {
         String cursor = Base64.getUrlEncoder().withoutPadding().encodeToString(plain.getBytes(StandardCharsets.UTF_8));
