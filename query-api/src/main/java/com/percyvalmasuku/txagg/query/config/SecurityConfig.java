@@ -66,7 +66,10 @@ public class SecurityConfig {
         };
         AccessDeniedHandler deniedHandler =
                 (request, response, failure) -> Problems.write(response, ProblemCode.FORBIDDEN);
-        http.csrf(AbstractHttpConfigurer::disable)
+        // CSRF rides on credentials a browser attaches by itself (cookies, a session). This API keeps
+        // no session and reads only a bearer token the caller sets on each request, so there is
+        // nothing for a forged cross-site request to borrow.
+        http.csrf(AbstractHttpConfigurer::disable) // NOSONAR java:S4502 stateless bearer-token API
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)

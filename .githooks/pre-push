@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Runs the local Sonar check before a branch is pushed, so a PR does not reach
+# SonarCloud's quality gate with bugs or vulnerabilities in it.
+# Skip once with: SKIP_SONAR=1 git push
+set -euo pipefail
+
+[ "${SKIP_SONAR:-0}" = "1" ] && exit 0
+
+while read -r local_ref _ remote_ref _; do
+  # Deletions and pushes to main itself are not PR pushes.
+  [ "$local_ref" = "(delete)" ] && continue
+  [ "$remote_ref" = "refs/heads/main" ] && continue
+  exec "$(git rev-parse --show-toplevel)/scripts/sonar-check.sh"
+done
+exit 0

@@ -38,6 +38,13 @@ public class TransactionListQuery {
      */
     public record Slice(List<ReadTransaction> rows, boolean more) {}
 
+    private static final String SELECT =
+            "select " + JdbcReadModelStore.COLUMNS + " from read_transaction where customer_id = :customerId";
+    private static final String ORDER = " order by transacted_at desc, transaction_id desc limit :fetch";
+    private static final String FIRST_PAGE = SELECT + ORDER;
+    private static final String NEXT_PAGE =
+            SELECT + " and (transacted_at, transaction_id) < (:afterAt, :afterId)" + ORDER;
+
     /**
      * Up to {@code limit} rows of {@code customerId} after {@code after}, or from the newest when it
      * is null.
@@ -47,10 +54,7 @@ public class TransactionListQuery {
         if (limit < 1) {
             throw new IllegalArgumentException("limit must be positive");
         }
-        String sql = "select " + JdbcReadModelStore.COLUMNS + " from read_transaction where customer_id = :customerId"
-                + (after == null ? "" : " and (transacted_at, transaction_id) < (:afterAt, :afterId)")
-                + " order by transacted_at desc, transaction_id desc limit :fetch";
-        JdbcClient.StatementSpec statement = jdbc.sql(sql)
+        JdbcClient.StatementSpec statement = jdbc.sql(after == null ? FIRST_PAGE : NEXT_PAGE)
                 .param("customerId", customerId)
                 .param("fetch", limit + 1);
         if (after != null) {
