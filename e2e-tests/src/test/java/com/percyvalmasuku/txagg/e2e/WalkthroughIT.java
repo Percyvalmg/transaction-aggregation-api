@@ -87,7 +87,7 @@ class WalkthroughIT {
     }
 
     private static void assertAwaitingCategorisation(List<JsonNode> items) {
-        assertThat(items).allSatisfy(item -> {
+        assertThat(items).isNotEmpty().allSatisfy(item -> {
             assertThat(item.path("source").asString()).isEqualTo("CARD");
             assertThat(item.path("categorisationStatus").asString()).isEqualTo("PENDING");
             assertThat(item.has("category")).as("category written, not omitted").isTrue();

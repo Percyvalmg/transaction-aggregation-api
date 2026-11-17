@@ -37,9 +37,9 @@ final class CardTransactionStore {
             List<CardTransaction> records = byCustomer.computeIfAbsent(customerId, id -> new ArrayList<>());
             List<CardTransaction> added = new ArrayList<>(count);
             for (int i = 0; i < count; i++) {
-                CardTransaction record = create.apply(++lastSequence);
-                records.add(record);
-                added.add(record);
+                CardTransaction created = create.apply(++lastSequence);
+                records.add(created);
+                added.add(created);
             }
             return List.copyOf(added);
         } finally {

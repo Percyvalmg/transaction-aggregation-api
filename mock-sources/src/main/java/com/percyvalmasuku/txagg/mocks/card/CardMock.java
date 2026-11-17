@@ -37,7 +37,7 @@ public class CardMock implements SourceEmitter {
     private void seed(List<UUID> customerIds, Instant startUp) {
         int total = SEED_RECORDS_PER_CUSTOMER * customerIds.size();
         for (int k = 0; k < total; k++) {
-            Instant transactedAt = startUp.minus(SEED_SPACING.multipliedBy(total - k));
+            Instant transactedAt = startUp.minus(SEED_SPACING.multipliedBy((long) total - k));
             store.append(customerIds.get(k % customerIds.size()), 1,
                     sequence -> factory.create(sequence, transactedAt));
         }
