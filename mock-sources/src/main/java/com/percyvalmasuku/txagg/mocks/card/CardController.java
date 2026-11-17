@@ -20,8 +20,8 @@ public class CardController {
     static final int MAX_SIZE = 200;
 
     private static final Pattern UUID_FORM = Pattern.compile(
-            "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
-    private static final Pattern DIGITS = Pattern.compile("^[0-9]{1,10}$");
+            "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
+    private static final Pattern DIGITS = Pattern.compile("^\\d{1,10}$");
 
     private final CardMock card;
 
@@ -36,18 +36,18 @@ public class CardController {
     /** The {@code CardError} body. */
     public record CardError(String code, String message) {
 
-        static ResponseEntity<CardError> invalid(String message) {
+        static ResponseEntity<Object> invalid(String message) {
             return ResponseEntity.badRequest().body(new CardError("INVALID_PARAMETER", message));
         }
     }
 
     @GetMapping(path = "/card/transactions", produces = "application/json")
-    public ResponseEntity<?> list(
+    public ResponseEntity<Object> list(
             @RequestParam(required = false) String customerId,
             @RequestParam(required = false) String page,
             @RequestParam(required = false) String size) {
         if (customerId == null || !UUID_FORM.matcher(customerId).matches()) {
-            return CardError.invalid("customerId is required and must be a UUID");
+            return CardError.invalid("customerId is required and must be a lower-case UUID");
         }
         int pageNumber = page == null ? 0 : nonNegativeInt(page);
         if (pageNumber < 0) {

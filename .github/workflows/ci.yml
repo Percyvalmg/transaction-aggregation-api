@@ -124,18 +124,21 @@ jobs:
         shell: bash
         run: |
           # Ingestion re-declares the topic and re-registers the schema on every start, so their
-          # presence proves nothing: the end offsets and the schema's globalId must survive.
+          # presence proves nothing: the end offsets and the schema version must survive. A wiped
+          # registry would hand the one schema globalId 1 again, so its creation time is compared too.
           offsets() {
             docker compose exec -T -e KAFKA_HEAP_OPTS=-Xmx64m kafka /opt/kafka/bin/kafka-get-offsets.sh \
               --bootstrap-server localhost:9092 --topic txagg.transaction.ingested.v1 --time -1 | sort
           }
-          global_id() {
+          schema_version() {
             docker compose exec -T registry curl --fail --silent \
               "http://localhost:8080/apis/registry/v3/groups/default/artifacts/txagg.transaction.ingested.v1-value/versions/branch=latest" \
-              | grep -oE '"globalId":[0-9]+'
+              | grep -oE '"(globalId|createdOn)":("[^"]*"|[0-9]+)' | sort | tr '\n' ' '
           }
           offsets_before=$(offsets)
-          id_before=$(global_id)
+          id_before=$(schema_version)
+          grep -q globalId <<< "$id_before"
+          grep -q createdOn <<< "$id_before"
           echo "before: $id_before"; echo "$offsets_before"
 
           docker compose down
@@ -148,7 +151,7 @@ jobs:
           grep -q "Realm 'txagg' already exists. Import skipped" <<< "$keycloak_log"
 
           offsets_after=$(offsets)
-          id_after=$(global_id)
+          id_after=$(schema_version)
           echo "after: $id_after"; echo "$offsets_after"
           test "$id_after" = "$id_before"
           total=0

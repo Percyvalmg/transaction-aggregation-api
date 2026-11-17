@@ -51,3 +51,12 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-3-source-records-are-stored-once-each-whatever-the-source.md`
   summary: A local timestamp in a DST overlap or gap is silently resolved (`LocalDateTime.atZone`), although the `CanonicalCandidate` javadoc says "read unambiguously" (medium, not reachable yet).
   evidence: `CanonicalCandidate.readInstant` line 163. The card adapter passes `localZone = null`, so Epic 1 never reaches this. The first source with local times (EFT/POS, Epic 2) will. Reject when `zone.getRules().getValidOffsets(ldt).size() != 1`, or document the chosen resolution.
+
+## Deferred from: code review of epic-1-context (platform group) (2026-11-17)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-1-system-starts-with-one-command.md`
+  summary: The 384 MiB `mem_limit` per JVM service (with `-XX:MaxRAMPercentage=70`) is not backed by a measurement (medium if wrong, unverified).
+  evidence: About 268 MiB heap leaves about 116 MiB for metaspace, threads, code cache and direct buffers of Spring Boot, Kafka clients, OTel and Avro. No RSS figure is recorded, and there is no `-XX:+ExitOnOutOfMemoryError`. Settle it with `docker stats` after the walkthrough plus a poll round, and record the peak RSS in the README memory table.
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-8-the-reviewer-walkthrough-passes-end-to-end.md`
+  summary: ARCHITECTURE-SPINE Open Questions row 2 (contract tests against the packaged mock image) is answered in CI but not marked closed.
+  evidence: CI builds the images before "Integration and contract tests", and `CardSourceContractIT` runs on the mock image. Row 1 has a "Closed by Story 1.8" note and row 2 has none. This is a planning-document edit, so it was left out of the code fix.

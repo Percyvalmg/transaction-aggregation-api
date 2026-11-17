@@ -19,6 +19,17 @@
     <dependency>
       <groupId>com.percyvalmasuku.txagg</groupId>
       <artifactId>contracts</artifactId>
+      <!-- Only the contracts' resources (fixture, source descriptions) are used: no Kafka or Avro in the mock (Story 1.2). -->
+      <exclusions>
+        <exclusion>
+          <groupId>org.apache.avro</groupId>
+          <artifactId>avro</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>io.apicurio</groupId>
+          <artifactId>apicurio-registry-avro-serde-kafka</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
 
     <dependency>

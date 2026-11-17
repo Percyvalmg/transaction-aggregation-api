@@ -50,7 +50,12 @@ class MockSourcesApplicationTest {
         "/actuator;x=1/health",
         "/actuator/health;x=1",
         "/actuator/health/readiness/",
-        "//actuator/health"
+        "//actuator/health",
+        "/actuator/",
+        "/actuator/health/",
+        // A probe group's components: only the two probes themselves answer.
+        "/actuator/health/readiness/readinessState",
+        "/actuator/health/liveness/livenessState"
     })
     void noOtherActuatorPathAnswers(String path) throws Exception {
         assertThat(get(path).statusCode()).as(path).isEqualTo(404);
