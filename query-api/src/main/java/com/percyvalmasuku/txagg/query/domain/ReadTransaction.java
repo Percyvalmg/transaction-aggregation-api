@@ -1,0 +1,143 @@
+package com.percyvalmasuku.txagg.query.domain;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+/**
+ * One row of the read model: the canonical transaction as ingested, its business date, and where
+ * it stands in categorisation. Immutable; a change is a new instance applied through the
+ * application's {@code ApplyTransition}. Every invariant of the {@code read_transaction} table is
+ * checked here first, so an invalid value never reaches the database.
+ *
+ * @param amount positive, at most 15 integer digits; held at scale 4 ({@code numeric(19,4)})
+ * @param currency ISO 4217 code, three upper-case letters
+ * @param transactedAt the instant of the transaction, UTC
+ * @param businessDate {@code transactedAt} in the business zone, by {@link BusinessDate#of}
+ * @param mcc merchant category code (ISO 18245), four digits; card only, otherwise null
+ * @param maskedCardRef {@code ****1234}, or null
+ * @param categoryCode null exactly when {@code status} is {@link CategorisationStatus#PENDING}
+ * @param rulesetVersion the rule set that categorised it, or null
+ */
+public record ReadTransaction(
+        UUID transactionId,
+        UUID customerId,
+        Source source,
+        String sourceTxnId,
+        BigDecimal amount,
+        String currency,
+        Direction direction,
+        Instant transactedAt,
+        LocalDate businessDate,
+        String description,
+        String mcc,
+        String maskedCardRef,
+        String categoryCode,
+        CategorisationStatus status,
+        Integer rulesetVersion) {
+
+    /** The scale of {@code numeric(19,4)}. */
+    public static final int AMOUNT_SCALE = 4;
+
+    private static final int AMOUNT_INTEGER_DIGITS = 15;
+    private static final Pattern CURRENCY_CODE = Pattern.compile("[A-Z]{3}");
+    private static final Pattern MCC_DIGITS = Pattern.compile("\\d{4}");
+    private static final Pattern MASKED_CARD_REF = Pattern.compile("\\*{4}\\d{4}");
+
+    /** The source system, as in the {@code CanonicalTransaction} contract. */
+    public enum Source { CARD, EFT, CASH_VOUCHER, POS }
+
+    /** Money in ({@code CREDIT}) or out ({@code DEBIT}) of the customer's account. */
+    public enum Direction { CREDIT, DEBIT }
+
+    /** @throws IllegalArgumentException when any field breaks an invariant of the read model */
+    public ReadTransaction {
+        require(transactionId, "transactionId");
+        require(customerId, "customerId");
+        require(source, "source");
+        require(sourceTxnId, "sourceTxnId");
+        require(amount, "amount");
+        require(currency, "currency");
+        require(direction, "direction");
+        require(transactedAt, "transactedAt");
+        require(businessDate, "businessDate");
+        require(description, "description");
+        require(status, "status");
+        if (sourceTxnId.isBlank()) {
+            throw new IllegalArgumentException("sourceTxnId must not be blank");
+        }
+        amount = amount(amount);
+        if (!CURRENCY_CODE.matcher(currency).matches()) {
+            throw new IllegalArgumentException("currency must be three upper-case letters");
+        }
+        if (mcc != null && !MCC_DIGITS.matcher(mcc).matches()) {
+            throw new IllegalArgumentException("mcc must be four digits");
+        }
+        if (maskedCardRef != null && !MASKED_CARD_REF.matcher(maskedCardRef).matches()) {
+            throw new IllegalArgumentException("maskedCardRef must be four asterisks and four digits");
+        }
+        if ((status == CategorisationStatus.PENDING) != (categoryCode == null)) {
+            throw new IllegalArgumentException("a category is set exactly when the status is not PENDING");
+        }
+    }
+
+    /**
+     * A transaction as it is first seen by the read model: awaiting categorisation, no category and
+     * no rule set, its business date computed in {@code businessZone}.
+     *
+     * @throws IllegalArgumentException when any field breaks an invariant of the read model
+     */
+    public static ReadTransaction pending(
+            UUID transactionId,
+            UUID customerId,
+            Source source,
+            String sourceTxnId,
+            BigDecimal amount,
+            String currency,
+            Direction direction,
+            Instant transactedAt,
+            String description,
+            String mcc,
+            String maskedCardRef,
+            ZoneId businessZone) {
+        require(transactedAt, "transactedAt");
+        require(businessZone, "businessZone");
+        return new ReadTransaction(
+                transactionId, customerId, source, sourceTxnId, amount, currency, direction, transactedAt,
+                BusinessDate.of(transactedAt, businessZone), description, mcc, maskedCardRef,
+                null, CategorisationStatus.PENDING, null);
+    }
+
+    private static BigDecimal amount(BigDecimal amount) {
+        if (amount.signum() <= 0) {
+            throw new IllegalArgumentException("amount must be positive");
+        }
+        BigDecimal scaled;
+        try {
+            scaled = amount.setScale(AMOUNT_SCALE, RoundingMode.UNNECESSARY);
+        } catch (ArithmeticException e) {
+            throw new IllegalArgumentException("amount must have at most " + AMOUNT_SCALE + " decimal places", e);
+        }
+        if (scaled.precision() - scaled.scale() > AMOUNT_INTEGER_DIGITS) {
+            throw new IllegalArgumentException("amount must have at most " + AMOUNT_INTEGER_DIGITS + " integer digits");
+        }
+        return scaled;
+    }
+
+    private static void require(Object value, String name) {
+        if (value == null) {
+            throw new IllegalArgumentException(name + " is required");
+        }
+    }
+
+    /** Never prints the description or the card reference (NFR5). */
+    @Override
+    public String toString() {
+        return "ReadTransaction[transactionId=" + transactionId + ", customerId=" + customerId
+                + ", source=" + source + ", status=" + status + "]";
+    }
+}

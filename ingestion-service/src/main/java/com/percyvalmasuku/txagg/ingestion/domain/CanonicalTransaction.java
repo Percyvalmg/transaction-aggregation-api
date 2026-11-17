@@ -12,7 +12,7 @@ import java.util.UUID;
  * @param amount positive, scale 4, at most 15 integer digits ({@code numeric(19,4)})
  * @param currency ISO 4217 code
  * @param transactedAt the instant of the transaction, UTC
- * @param mcc four digits, leading zeros kept, or null
+ * @param mcc merchant category code (ISO 18245), four digits, leading zeros kept; card only, otherwise null
  * @param maskedCardRef {@code ****1234}, or null
  */
 public record CanonicalTransaction(

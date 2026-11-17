@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
  *     offset, ISO 8601 local date-time (read in {@code localZone}), or epoch milliseconds
  * @param localZone the zone of a timestamp without offset; null when the source always sends one
  * @param description free text; never logged
- * @param mcc merchant category code, four digits, or null
+ * @param mcc merchant category code (ISO 18245), four digits, or null
  * @param maskedCardRef {@code ****1234}, or null; never logged
  */
 public record CanonicalCandidate(

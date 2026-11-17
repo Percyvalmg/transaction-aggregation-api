@@ -115,13 +115,17 @@ class EventContractsTest {
                 "spring.kafka.producer.key-serializer", "org.apache.kafka.common.serialization.StringSerializer",
                 "spring.kafka.consumer.key-deserializer", "org.apache.kafka.common.serialization.StringDeserializer",
                 "spring.kafka.producer.value-serializer", "io.apicurio.registry.serde.avro.AvroKafkaSerializer",
-                "spring.kafka.consumer.value-deserializer", "io.apicurio.registry.serde.avro.AvroKafkaDeserializer",
+                "spring.kafka.consumer.value-deserializer",
+                "org.springframework.kafka.support.serializer.ErrorHandlingDeserializer",
                 "spring.kafka.producer.acks", "all",
                 "spring.kafka.producer.properties.enable.idempotence", "true",
                 "spring.kafka.consumer.auto-offset-reset", "earliest",
                 "spring.kafka.properties.apicurio.registry.url", "${txagg.registry.url}",
                 "spring.kafka.properties.apicurio.registry.auto-register", "true",
                 "spring.kafka.properties.apicurio.registry.use-specific-avro-reader", "true"))
-                .containsEntry("spring.kafka.properties.apicurio.registry.headers.enabled", "false");
+                .containsEntry("spring.kafka.properties.apicurio.registry.headers.enabled", "false")
+                .containsEntry(
+                        "spring.kafka.consumer.properties.spring.deserializer.value.delegate.class",
+                        "io.apicurio.registry.serde.avro.AvroKafkaDeserializer");
     }
 }

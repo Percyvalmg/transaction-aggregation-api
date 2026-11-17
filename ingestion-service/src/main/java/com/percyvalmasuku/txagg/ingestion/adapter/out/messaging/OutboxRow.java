@@ -10,7 +10,7 @@ import java.util.UUID;
  *
  * @param id the outbox row's id; batches are taken in its order
  * @param traceparent the ingest span's W3C trace context; null when stored outside a span
- * @param mcc nullable
+ * @param mcc merchant category code (ISO 18245); nullable
  * @param maskedCardRef nullable
  */
 record OutboxRow(

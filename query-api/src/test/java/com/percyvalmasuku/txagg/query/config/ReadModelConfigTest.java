@@ -1,0 +1,105 @@
+package com.percyvalmasuku.txagg.query.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.percyvalmasuku.txagg.contracts.Topics;
+import com.percyvalmasuku.txagg.query.adapter.in.kafka.InvalidEventException;
+import java.net.ConnectException;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.clients.producer.RecordMetadata;
+import org.apache.kafka.common.TopicPartition;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.core.ProducerFactory;
+import org.springframework.kafka.listener.CommonErrorHandler;
+import org.springframework.kafka.listener.ListenerExecutionFailedException;
+import org.springframework.kafka.listener.MessageListenerContainer;
+import org.springframework.kafka.support.SendResult;
+import org.springframework.kafka.support.serializer.DeserializationException;
+
+/**
+ * The listener's real error handler, on stub templates, consumer and container: infrastructure
+ * failures are never recovered however often they repeat, poison is dead-lettered at once.
+ */
+class ReadModelConfigTest {
+
+    /** Far more attempts than any bounded back-off of this service would allow. */
+    private static final int MANY_ATTEMPTS = 25;
+
+    private final KafkaTemplate<Object, byte[]> bytes = template();
+    private final KafkaTemplate<Object, Object> events = template();
+    private final CommonErrorHandler handler = new ReadModelConfig().readModelErrorHandler(bytes, events);
+    private final Consumer<?, ?> consumer = mock(Consumer.class);
+    // Not running: the handler's back-off sleep returns at once.
+    private final MessageListenerContainer container = mock(MessageListenerContainer.class);
+    private final ConsumerRecord<String, Object> consumed =
+            new ConsumerRecord<>(Topics.TRANSACTION_INGESTED, 2, 41L, "customer", "event");
+
+    @SuppressWarnings("unchecked")
+    private static <V> KafkaTemplate<Object, V> template() {
+        KafkaTemplate<Object, V> template = mock(KafkaTemplate.class);
+        ProducerFactory<Object, V> factory = mock(ProducerFactory.class);
+        when(factory.getConfigurationProperties()).thenReturn(Map.of());
+        when(template.getProducerFactory()).thenReturn(factory);
+        when(template.send(any(ProducerRecord.class))).thenAnswer(call -> {
+            ProducerRecord<Object, V> sent = call.getArgument(0);
+            RecordMetadata metadata = new RecordMetadata(
+                    new TopicPartition(sent.topic(), sent.partition()), 0, 0, 0, 0, 0);
+            return CompletableFuture.completedFuture(new SendResult<>(sent, metadata));
+        });
+        return template;
+    }
+
+    private void assertNeverRecovered(Exception failure) {
+        for (int attempt = 1; attempt <= MANY_ATTEMPTS; attempt++) {
+            assertThatThrownBy(() -> handler.handleRemaining(failure, List.of(consumed), consumer, container))
+                    .as("attempt %d is retried: the record is sought back and the failure rethrown", attempt)
+                    .isNotNull();
+        }
+        verify(consumer, times(MANY_ATTEMPTS)).seek(new TopicPartition(consumed.topic(), 2), 41L);
+        verify(bytes, never()).send(any(ProducerRecord.class));
+        verify(events, never()).send(any(ProducerRecord.class));
+    }
+
+    @Test
+    void deserialisationFailureCausedByAnUnreachableRegistryIsRetriedWithoutLimit() {
+        assertNeverRecovered(new DeserializationException(
+                "failed to deserialize", new byte[] {0, 0, 0, 0, 4}, false, new RuntimeException(
+                        new ConnectException("Connection refused"))));
+    }
+
+    @Test
+    void databaseFailureIsRetriedWithoutLimit() {
+        assertNeverRecovered(new ListenerExecutionFailedException(
+                "listener failed", new DataAccessResourceFailureException("database down")));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void invalidEventIsDeadLetteredAtOnceOnItsPartition() {
+        handler.handleRemaining(
+                new ListenerExecutionFailedException("listener failed", new InvalidEventException("amount must be positive")),
+                List.of(consumed), consumer, container);
+
+        ArgumentCaptor<ProducerRecord<Object, Object>> sent = ArgumentCaptor.forClass(ProducerRecord.class);
+        verify(events).send(sent.capture());
+        assertThat(sent.getValue().topic()).isEqualTo(ReadModelConfig.DEAD_LETTER_TOPIC);
+        assertThat(sent.getValue().partition()).isEqualTo(2);
+        assertThat(sent.getValue().value()).isEqualTo("event");
+        verify(bytes, never()).send(any(ProducerRecord.class));
+    }
+}

@@ -101,6 +101,9 @@ class PlatformIT {
         registry.add("txagg.db.name", POSTGRES::getDatabaseName);
         registry.add("txagg.db.password", () -> OWN_PASSWORD);
         registry.add("txagg.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
+        // No registry in this test: the read-model listener needs its address, not an answer, because
+        // no event is published.
+        registry.add("txagg.registry.url", () -> "http://localhost:9");
         // No OTLP backend in this test.
         registry.add("management.otlp.metrics.export.enabled", () -> false);
         registry.add("management.tracing.export.otlp.enabled", () -> false);
