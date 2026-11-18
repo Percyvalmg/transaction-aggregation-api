@@ -63,7 +63,7 @@ final class MockSources implements AutoCloseable {
     /**
      * {@code POST /admin/emit}: appends {@code count} records of a source; returns their ids.
      *
-     * @param source the mock's source name, such as {@code CARD}, {@code EFT} or {@code CASH_VOUCHER}
+     * @param source the mock's source name, such as {@code CARD}, {@code EFT}, {@code CASH_VOUCHER} or {@code POS}
      */
     List<String> emit(String source, UUID customerId, int count) {
         String body = "{\"source\":\"" + source + "\",\"customerId\":\"" + customerId + "\",\"count\":" + count + "}";
@@ -116,6 +116,27 @@ final class MockSources implements AutoCloseable {
             }
         }
         throw new IllegalStateException("the cash-voucher source did not reach its end");
+    }
+
+    /** The {@code saleId} of the customer's last POS sale, read to the end; null when they have none. */
+    String posEnd(UUID customerId) {
+        List<String> ids = posSaleIds(customerId);
+        return ids.isEmpty() ? null : ids.getLast();
+    }
+
+    /** Every POS {@code saleId} of the customer in arrival order, starting each page after the last. */
+    List<String> posSaleIds(UUID customerId) {
+        List<String> ids = new ArrayList<>();
+        for (int page = 0; page < 1000; page++) {
+            String query = "/pos/merchants/" + customerId + "/sales?pageLimit=100"
+                    + (ids.isEmpty() ? "" : "&startingAfter=" + URLEncoder.encode(ids.getLast(), StandardCharsets.UTF_8));
+            JsonNode sales = JsonMapper.shared().readTree(get(query));
+            if (sales.isEmpty()) {
+                return ids;
+            }
+            sales.forEach(sale -> ids.add(sale.path("saleId").asString()));
+        }
+        throw new IllegalStateException("the POS source did not reach its end");
     }
 
     private String get(String pathAndQuery) {

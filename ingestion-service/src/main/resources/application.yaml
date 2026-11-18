@@ -80,6 +80,12 @@ txagg:
       base-url: http://mock-sources:8080
       connect-timeout: 2s
       response-timeout: 5s
+    pos:
+      # The POS source and the POS adapter's own timeouts (TXAGG_INGESTION_POS_BASE_URL,
+      # TXAGG_INGESTION_POS_CONNECT_TIMEOUT, TXAGG_INGESTION_POS_RESPONSE_TIMEOUT).
+      base-url: http://mock-sources:8080
+      connect-timeout: 2s
+      response-timeout: 5s
 
 server:
   port: 8080

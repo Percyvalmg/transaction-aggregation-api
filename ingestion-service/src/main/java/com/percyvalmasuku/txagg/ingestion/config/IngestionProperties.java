@@ -16,13 +16,15 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param card how the {@code CARD} source is reached
  * @param eft how the {@code EFT} source is reached
  * @param cashVoucher how the {@code CASH_VOUCHER} source is reached
+ * @param pos how the {@code POS} source is reached
  */
 @ConfigurationProperties("txagg.ingestion")
 public record IngestionProperties(
         Duration cursorLease, Duration pollInterval, @DefaultValue Scheduler scheduler,
         Card card,
         Eft eft,
-        CashVoucher cashVoucher) {
+        CashVoucher cashVoucher,
+        Pos pos) {
 
     public IngestionProperties {
         requirePositive(cursorLease, "txagg.ingestion.cursor-lease");
@@ -35,6 +37,9 @@ public record IngestionProperties(
         }
         if (cashVoucher == null) {
             throw new IllegalArgumentException("txagg.ingestion.cash-voucher.* must be set");
+        }
+        if (pos == null) {
+            throw new IllegalArgumentException("txagg.ingestion.pos.* must be set");
         }
     }
 
@@ -86,6 +91,22 @@ public record IngestionProperties(
             }
             requirePositive(connectTimeout, "txagg.ingestion.cash-voucher.connect-timeout");
             requirePositive(responseTimeout, "txagg.ingestion.cash-voucher.response-timeout");
+        }
+    }
+
+    /**
+     * @param baseUrl where the POS source is served
+     * @param connectTimeout longest wait for a connection to the POS source
+     * @param responseTimeout longest wait for the POS source's response
+     */
+    public record Pos(URI baseUrl, Duration connectTimeout, Duration responseTimeout) {
+
+        public Pos {
+            if (baseUrl == null) {
+                throw new IllegalArgumentException("txagg.ingestion.pos.base-url must be set");
+            }
+            requirePositive(connectTimeout, "txagg.ingestion.pos.connect-timeout");
+            requirePositive(responseTimeout, "txagg.ingestion.pos.response-timeout");
         }
     }
 

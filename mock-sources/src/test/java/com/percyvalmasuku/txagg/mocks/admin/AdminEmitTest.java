@@ -122,12 +122,34 @@ class AdminEmitTest {
         assertThat(http.eftTotal(customer)).isEqualTo(eftBefore);
     }
 
+    @Test
+    void posSalesAreEmittedAtTheEndOfThePosSourceOnly() {
+        List<String> before = posIds(http.allPosRecords(customer, 100));
+        long cardBefore = http.cardTotal(customer);
+        long eftBefore = http.eftTotal(customer);
+        long voucherBefore = http.voucherTotal(customer);
+
+        HttpResponse<String> response = emit("""
+                {"source":"POS","customerId":"%s","count":2}""".formatted(customer));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(json(response).path("source").asString()).isEqualTo("POS");
+        List<String> emitted = strings(json(response).path("transactionIds"));
+        assertThat(emitted).hasSize(2).allMatch(id -> id.startsWith("POS-")).doesNotContainAnyElementsOf(before);
+        List<String> after = posIds(http.allPosRecords(customer, 100));
+        assertThat(after.subList(0, before.size())).isEqualTo(before);
+        assertThat(after.subList(before.size(), after.size())).isEqualTo(emitted);
+        assertThat(http.cardTotal(customer)).isEqualTo(cardBefore);
+        assertThat(http.eftTotal(customer)).isEqualTo(eftBefore);
+        assertThat(http.voucherTotal(customer)).isEqualTo(voucherBefore);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
         "{\"source\":\"BANK\",\"customerId\":\"%1$s\",\"count\":1}",
         "{\"source\":\"card\",\"customerId\":\"%1$s\",\"count\":1}",
         "{\"customerId\":\"%1$s\",\"count\":1}",
-        "{\"source\":\"POS\",\"customerId\":\"%1$s\",\"count\":1}",
+        "{\"source\":\"POS\",\"customerId\":\"%2$s\",\"count\":1}",
         "{\"source\":\"CARD\",\"customerId\":\"%2$s\",\"count\":1}",
         "{\"source\":\"CARD\",\"customerId\":\"not-a-uuid\",\"count\":1}",
         "{\"source\":\"CARD\",\"customerId\":\"%1$S\",\"count\":1}",
@@ -144,6 +166,7 @@ class AdminEmitTest {
         long before = http.cardTotal(customer);
         long eftBefore = http.eftTotal(customer);
         long voucherBefore = http.voucherTotal(customer);
+        long posBefore = http.posTotal(customer);
 
         HttpResponse<String> response = emit(template.formatted(customer, stranger));
 
@@ -155,6 +178,8 @@ class AdminEmitTest {
         assertThat(http.eftTotal(stranger)).isZero();
         assertThat(http.voucherTotal(customer)).isEqualTo(voucherBefore);
         assertThat(http.voucherTotal(stranger)).isZero();
+        assertThat(http.posTotal(customer)).isEqualTo(posBefore);
+        assertThat(http.posTotal(stranger)).isZero();
     }
 
     private HttpResponse<String> emit(String body) {
@@ -171,6 +196,10 @@ class AdminEmitTest {
 
     private static List<String> voucherIds(List<JsonNode> records) {
         return records.stream().map(voucherEvent -> voucherEvent.path("voucherEventId").asString()).toList();
+    }
+
+    private static List<String> posIds(List<JsonNode> records) {
+        return records.stream().map(sale -> sale.path("saleId").asString()).toList();
     }
 
     private static List<String> strings(JsonNode array) {
