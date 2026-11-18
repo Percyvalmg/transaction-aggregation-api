@@ -11,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -18,6 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
 public final class TestHttp {
 
     private static final HttpClient HTTP = HttpClient.newHttpClient();
+    private static final Pattern NEXT_LINK = Pattern.compile("^<([^>]+)>; rel=\"next\"$");
 
     private final int port;
 
@@ -114,6 +117,54 @@ public final class TestHttp {
 
     public static String voucherPath(UUID customerId, long sinceSeq, int max) {
         return "/cash-vouchers/events?accountRef=" + customerId + "&sinceSeq=" + sinceSeq + "&max=" + max;
+    }
+
+    /** POS sales read to the end from a sale, and the last {@code saleId} read (or the one started after). */
+    public record PosRead(List<JsonNode> records, String lastSaleId) {}
+
+    /** Every POS sale of the customer, following {@code Link rel="next"} to the end. */
+    public List<JsonNode> allPosRecords(UUID customerId, int pageLimit) {
+        return readPosToTheEnd(customerId, null, pageLimit).records();
+    }
+
+    /**
+     * Requests the page after {@code startingAfter} (null for the first) and follows each
+     * {@code Link rel="next"} until a response has none.
+     */
+    public PosRead readPosToTheEnd(UUID customerId, String startingAfter, int pageLimit) {
+        List<JsonNode> records = new ArrayList<>();
+        String last = startingAfter;
+        String next = posPath(customerId, startingAfter, pageLimit);
+        while (next != null) {
+            HttpResponse<String> response = get(next);
+            if (response.statusCode() != 200) {
+                throw new IllegalStateException("the POS source answered " + response.statusCode());
+            }
+            for (JsonNode sale : json(response)) {
+                records.add(sale);
+                last = sale.path("saleId").asString();
+            }
+            next = nextLink(response);
+        }
+        return new PosRead(records, last);
+    }
+
+    public long posTotal(UUID customerId) {
+        return allPosRecords(customerId, 100).size();
+    }
+
+    public static String posPath(UUID customerId, String startingAfter, int pageLimit) {
+        return "/pos/merchants/" + customerId + "/sales?pageLimit=" + pageLimit
+                + (startingAfter == null ? "" : "&startingAfter=" + URLEncoder.encode(startingAfter, StandardCharsets.UTF_8));
+    }
+
+    /** The URL of the response's {@code Link rel="next"}, or null when it has none. */
+    public static String nextLink(HttpResponse<String> response) {
+        return response.headers().firstValue("Link")
+                .map(NEXT_LINK::matcher)
+                .filter(Matcher::matches)
+                .map(matcher -> matcher.group(1))
+                .orElse(null);
     }
 
     public static JsonNode json(HttpResponse<String> response) {

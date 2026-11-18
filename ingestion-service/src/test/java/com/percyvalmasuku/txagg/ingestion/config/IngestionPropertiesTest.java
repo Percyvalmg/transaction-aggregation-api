@@ -36,6 +36,9 @@ class IngestionPropertiesTest {
         yaml.put("txagg.ingestion.cash-voucher.base-url", "http://mock-sources:8080");
         yaml.put("txagg.ingestion.cash-voucher.connect-timeout", "2s");
         yaml.put("txagg.ingestion.cash-voucher.response-timeout", "5s");
+        yaml.put("txagg.ingestion.pos.base-url", "http://mock-sources:8080");
+        yaml.put("txagg.ingestion.pos.connect-timeout", "2s");
+        yaml.put("txagg.ingestion.pos.response-timeout", "5s");
         return yaml;
     }
 
@@ -69,7 +72,10 @@ class IngestionPropertiesTest {
                         Map.entry("TXAGG_INGESTION_EFT_RESPONSE_TIMEOUT", "900ms"),
                         Map.entry("TXAGG_INGESTION_CASH_VOUCHER_BASE_URL", "http://localhost:8084"),
                         Map.entry("TXAGG_INGESTION_CASH_VOUCHER_CONNECT_TIMEOUT", "450ms"),
-                        Map.entry("TXAGG_INGESTION_CASH_VOUCHER_RESPONSE_TIMEOUT", "950ms")),
+                        Map.entry("TXAGG_INGESTION_CASH_VOUCHER_RESPONSE_TIMEOUT", "950ms"),
+                        Map.entry("TXAGG_INGESTION_POS_BASE_URL", "http://localhost:8085"),
+                        Map.entry("TXAGG_INGESTION_POS_CONNECT_TIMEOUT", "550ms"),
+                        Map.entry("TXAGG_INGESTION_POS_RESPONSE_TIMEOUT", "1050ms")),
                 yaml());
 
         assertThat(properties.cursorLease()).isEqualTo(Duration.ofSeconds(45));
@@ -84,6 +90,9 @@ class IngestionPropertiesTest {
         assertThat(properties.cashVoucher().baseUrl()).isEqualTo(URI.create("http://localhost:8084"));
         assertThat(properties.cashVoucher().connectTimeout()).isEqualTo(Duration.ofMillis(450));
         assertThat(properties.cashVoucher().responseTimeout()).isEqualTo(Duration.ofMillis(950));
+        assertThat(properties.pos().baseUrl()).isEqualTo(URI.create("http://localhost:8085"));
+        assertThat(properties.pos().connectTimeout()).isEqualTo(Duration.ofMillis(550));
+        assertThat(properties.pos().responseTimeout()).isEqualTo(Duration.ofMillis(1050));
     }
 
     @Test
@@ -102,6 +111,9 @@ class IngestionPropertiesTest {
         assertThat(properties.cashVoucher().baseUrl()).isEqualTo(URI.create("http://mock-sources:8080"));
         assertThat(properties.cashVoucher().connectTimeout()).isEqualTo(Duration.ofSeconds(2));
         assertThat(properties.cashVoucher().responseTimeout()).isEqualTo(Duration.ofSeconds(5));
+        assertThat(properties.pos().baseUrl()).isEqualTo(URI.create("http://mock-sources:8080"));
+        assertThat(properties.pos().connectTimeout()).isEqualTo(Duration.ofSeconds(2));
+        assertThat(properties.pos().responseTimeout()).isEqualTo(Duration.ofSeconds(5));
     }
 
     @Test
@@ -121,7 +133,9 @@ class IngestionPropertiesTest {
         "txagg.ingestion.eft.connect-timeout",
         "txagg.ingestion.eft.response-timeout",
         "txagg.ingestion.cash-voucher.connect-timeout",
-        "txagg.ingestion.cash-voucher.response-timeout"
+        "txagg.ingestion.cash-voucher.response-timeout",
+        "txagg.ingestion.pos.connect-timeout",
+        "txagg.ingestion.pos.response-timeout"
     })
     void zeroOrNegativeDurationIsRefused(String property) {
         for (String value : List.of("0s", "-1s")) {
@@ -134,7 +148,8 @@ class IngestionPropertiesTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-        "txagg.ingestion.card.base-url", "txagg.ingestion.eft.base-url", "txagg.ingestion.cash-voucher.base-url"
+        "txagg.ingestion.card.base-url", "txagg.ingestion.eft.base-url", "txagg.ingestion.cash-voucher.base-url",
+        "txagg.ingestion.pos.base-url"
     })
     void missingBaseUrlIsRefused(String property) {
         Map<String, Object> yaml = yaml();
@@ -144,7 +159,7 @@ class IngestionPropertiesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"txagg.ingestion.eft.", "txagg.ingestion.cash-voucher."})
+    @ValueSource(strings = {"txagg.ingestion.eft.", "txagg.ingestion.cash-voucher.", "txagg.ingestion.pos."})
     void missingSourceSettingsAreRefused(String prefix) {
         Map<String, Object> yaml = yaml();
         yaml.keySet().removeIf(key -> key.startsWith(prefix));

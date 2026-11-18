@@ -79,3 +79,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-2-cash-voucher-transactions-flow.md`
   summary: After a mock-sources restart, global-sequence ids (`CV-%08d`, `EFT-%08d`) are reissued with different customers, so a new event can collide with another customer's stored `(source, source_txn_id)` and be silently dropped.
   evidence: Stores number ids from one source-wide sequence starting at 1 per process; per-customer cursors trail the global max, so reissued ids beyond a customer's cursor can match rows stored for other customers before the restart.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-3-point-of-sale-transactions-flow.md`
+  summary: After a mock-sources restart that loses emitted POS sales, a customer's stored POS cursor is unknown to the source, which answers 400 every round with no reset path.
+  evidence: PosSaleStore refuses unknown startingAfter per pos.openapi.yaml; the in-memory mock forgets emitted sales on restart; documented in README known issues; same class as 2.2 cash-voucher id reissue.

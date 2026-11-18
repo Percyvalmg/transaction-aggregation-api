@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.locks.LockSupport;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -20,11 +22,11 @@ import tools.jackson.databind.JsonNode;
 /**
  * The README walkthrough, as a reviewer runs it: a token from Keycloak through its host address,
  * then {@code GET /transactions} on {@code query-api}. The suite makes no ingestion request: card,
- * EFT and cash-voucher records reach the API through the mock, the scheduled ingestion, the outbox, Kafka and the
+ * EFT, cash-voucher and POS records reach the API through the mock, the scheduled ingestion, the outbox, Kafka and the
  * read model on their own.
  *
  * <p>Needs the stack started with {@code compose.e2e.yaml}: with the mock's generator off, each
- * customer's card, EFT and cash-voucher totals are fixed and the API must reach exactly their sum.
+ * customer's card, EFT, cash-voucher and POS totals are fixed and the API must reach exactly their sum.
  */
 class WalkthroughIT {
 
@@ -32,6 +34,7 @@ class WalkthroughIT {
     private static final Duration ARRIVAL_TIMEOUT = Duration.ofSeconds(120);
     private static final Duration POLL_PAUSE = Duration.ofSeconds(2);
     private static final int PAGE_LIMIT = 200;
+    private static final Pattern NEXT_LINK = Pattern.compile("^<([^>]+)>; rel=\"next\"$");
 
     @Test
     void reviewerTokenFromTheHostIsAcceptedAndListsPendingTransactions() {
@@ -59,19 +62,21 @@ class WalkthroughIT {
         assertAwaitingCategorisation(items);
     }
 
-    @ParameterizedTest(name = "{0}: every card, EFT and cash-voucher record reaches the API with no request")
+    @ParameterizedTest(name = "{0}: every card, EFT, cash-voucher and POS record reaches the API with no request")
     @ValueSource(strings = {"demo-spaza", "demo-salon", "demo-courier"})
-    void everyCardEftAndVoucherRecordOfTheCustomerArrivesWithNoRequest(String username) {
+    void everyRecordOfAllFourSourcesOfTheCustomerArrivesWithNoRequest(String username) {
         String token = Keycloak.userToken(username);
         String customerId = Keycloak.claims(token).path("customer_id").asString();
         assertThat(customerId).as("customer_id claim of %s", username).isNotBlank();
         long card = mockCardTotal(customerId);
         long eft = mockEftTotal(customerId);
         long voucher = mockVoucherTotal(customerId);
+        long pos = mockPosTotal(customerId);
         assertThat(card).as("card records the mock holds for %s", username).isPositive();
         assertThat(eft).as("EFT records the mock holds for %s", username).isPositive();
         assertThat(voucher).as("cash-voucher records the mock holds for %s", username).isPositive();
-        long expected = card + eft + voucher;
+        assertThat(pos).as("POS records the mock holds for %s", username).isPositive();
+        long expected = card + eft + voucher + pos;
 
         List<JsonNode> items = List.of();
         Instant deadline = Instant.now().plus(ARRIVAL_TIMEOUT);
@@ -84,8 +89,8 @@ class WalkthroughIT {
         }
 
         if (items.size() != expected) {
-            fail("customer %s (%s): the API lists %d transactions, the mock holds %d card, EFT and cash-voucher"
-                            + " records, after %s."
+            fail("customer %s (%s): the API lists %d transactions, the mock holds %d card, EFT, cash-voucher"
+                            + " and POS records, after %s."
                             + " The stack must start on empty volumes with the generator off:"
                             + " docker compose down -v, then"
                             + " docker compose -f compose.yaml -f compose.e2e.yaml up --detach --wait",
@@ -99,11 +104,14 @@ class WalkthroughIT {
         assertThat(items.stream().filter(item -> "CASH_VOUCHER".equals(item.path("source").asString())).count())
                 .as("CASH_VOUCHER transactions of %s", username)
                 .isEqualTo(voucher);
+        assertThat(items.stream().filter(item -> "POS".equals(item.path("source").asString())).count())
+                .as("POS transactions of %s", username)
+                .isEqualTo(pos);
     }
 
     private static void assertAwaitingCategorisation(List<JsonNode> items) {
         assertThat(items).isNotEmpty().allSatisfy(item -> {
-            assertThat(item.path("source").asString()).isIn("CARD", "EFT", "CASH_VOUCHER");
+            assertThat(item.path("source").asString()).isIn("CARD", "EFT", "CASH_VOUCHER", "POS");
             assertThat(item.path("categorisationStatus").asString()).isEqualTo("PENDING");
             assertThat(item.has("category")).as("category written, not omitted").isTrue();
             assertThat(item.path("category").isNull()).as("category is null").isTrue();
@@ -170,5 +178,22 @@ class WalkthroughIT {
             total += batch.path("events").size();
             sinceSeq = batch.path("lastSeq").asLong();
         }
+    }
+
+    /** The customer's POS sales, following the mock's {@code Link rel="next"} to the end. */
+    private static long mockPosTotal(String customerId) {
+        long total = 0;
+        String next = "/pos/merchants/" + customerId + "/sales?pageLimit=100";
+        while (next != null) {
+            HttpResponse<String> response = Stack.get(Stack.mockSources() + next);
+            assertThat(response.statusCode()).as("mock POS page").isEqualTo(200);
+            total += Stack.json(response).size();
+            next = response.headers().firstValue("Link")
+                    .map(NEXT_LINK::matcher)
+                    .filter(Matcher::matches)
+                    .map(matcher -> matcher.group(1))
+                    .orElse(null);
+        }
+        return total;
     }
 }

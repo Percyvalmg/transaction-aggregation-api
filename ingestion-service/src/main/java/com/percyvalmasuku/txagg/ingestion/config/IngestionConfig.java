@@ -11,6 +11,8 @@ import com.percyvalmasuku.txagg.ingestion.adapter.out.source.cashvoucher.CashVou
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.cashvoucher.CashVoucherTransactionSource;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.eft.EftSourceSettings;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.eft.EftTransactionSource;
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.pos.PosSourceSettings;
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.pos.PosTransactionSource;
 import com.percyvalmasuku.txagg.ingestion.application.FetchSourceForCustomer;
 import com.percyvalmasuku.txagg.ingestion.application.IngestionStore;
 import com.percyvalmasuku.txagg.ingestion.application.OutboxRelay;
@@ -66,6 +68,14 @@ public class IngestionConfig {
         IngestionProperties.CashVoucher cashVoucher = properties.cashVoucher();
         return new CashVoucherTransactionSource(new CashVoucherSourceSettings(
                 cashVoucher.baseUrl(), cashVoucher.connectTimeout(), cashVoucher.responseTimeout()));
+    }
+
+    /** The POS adapter, with its own HTTP client and timeouts; closed with the context. */
+    @Bean
+    PosTransactionSource posTransactionSource(IngestionProperties properties) {
+        IngestionProperties.Pos pos = properties.pos();
+        return new PosTransactionSource(
+                new PosSourceSettings(pos.baseUrl(), pos.connectTimeout(), pos.responseTimeout()));
     }
 
     @Bean
