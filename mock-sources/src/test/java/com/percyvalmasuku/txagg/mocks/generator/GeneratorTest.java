@@ -116,7 +116,7 @@ class GeneratorTest {
             }
 
             assertThat(grown)
-                    .as("every demo customer received at least two generated card and EFT records")
+                    .as("every demo customer received at least two generated card, EFT and cash-voucher records")
                     .isTrue();
         }
     }
@@ -146,10 +146,11 @@ class GeneratorTest {
         }
     }
 
-    /** Each customer's card total, then each customer's EFT total. */
+    /** Each customer's card total, then EFT total, then cash-voucher total. */
     private static List<Long> totals(TestHttp http, List<UUID> customers) {
         List<Long> totals = new ArrayList<>(customers.stream().map(http::cardTotal).toList());
         totals.addAll(customers.stream().map(http::eftTotal).toList());
+        totals.addAll(customers.stream().map(http::voucherTotal).toList());
         return totals;
     }
 }

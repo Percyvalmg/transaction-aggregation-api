@@ -82,6 +82,40 @@ public final class TestHttp {
         return "/eft/customers/" + customerId + "/payments?limit=" + limit + (after == null ? "" : "&after=" + URLEncoder.encode(after, StandardCharsets.UTF_8));
     }
 
+    /** Every cash-voucher event of the customer, following {@code lastSeq} to the end. */
+    public List<JsonNode> allVoucherRecords(UUID customerId, int max) {
+        return readVouchersToTheEnd(customerId, 0, max).records();
+    }
+
+    /** Cash-voucher events read to the end from a sequence number, and the {@code lastSeq} at the end. */
+    public record VoucherRead(List<JsonNode> records, long lastSeq) {}
+
+    /** Follows {@code lastSeq} from {@code sinceSeq} until a response holds no event. */
+    public VoucherRead readVouchersToTheEnd(UUID customerId, long sinceSeq, int max) {
+        List<JsonNode> records = new ArrayList<>();
+        long since = sinceSeq;
+        while (true) {
+            HttpResponse<String> response = get(voucherPath(customerId, since, max));
+            if (response.statusCode() != 200) {
+                throw new IllegalStateException("the cash-voucher source answered " + response.statusCode());
+            }
+            JsonNode body = json(response);
+            if (body.path("events").isEmpty()) {
+                return new VoucherRead(records, body.path("lastSeq").asLong());
+            }
+            body.path("events").forEach(records::add);
+            since = body.path("lastSeq").asLong();
+        }
+    }
+
+    public long voucherTotal(UUID customerId) {
+        return allVoucherRecords(customerId, 500).size();
+    }
+
+    public static String voucherPath(UUID customerId, long sinceSeq, int max) {
+        return "/cash-vouchers/events?accountRef=" + customerId + "&sinceSeq=" + sinceSeq + "&max=" + max;
+    }
+
     public static JsonNode json(HttpResponse<String> response) {
         return JsonMapper.shared().readTree(response.body());
     }

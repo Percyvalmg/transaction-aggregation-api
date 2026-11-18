@@ -73,6 +73,13 @@ txagg:
       base-url: http://mock-sources:8080
       connect-timeout: 2s
       response-timeout: 5s
+    cash-voucher:
+      # The CASH_VOUCHER source and the cash-voucher adapter's own timeouts
+      # (TXAGG_INGESTION_CASH_VOUCHER_BASE_URL, TXAGG_INGESTION_CASH_VOUCHER_CONNECT_TIMEOUT,
+      # TXAGG_INGESTION_CASH_VOUCHER_RESPONSE_TIMEOUT).
+      base-url: http://mock-sources:8080
+      connect-timeout: 2s
+      response-timeout: 5s
 
 server:
   port: 8080
