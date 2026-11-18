@@ -29,9 +29,9 @@ spring:
   task:
     scheduling:
       pool:
-        # The poll round and the outbox relay each have a thread: a slow round never holds back
-        # publishing.
-        size: 2
+        # Only the outbox relay runs on Spring Boot's scheduler. Poll rounds run on the poll
+        # scheduler's own threads, one per source, so a slow round never holds back publishing.
+        size: 1
 
 txagg:
   kafka:
@@ -86,6 +86,70 @@ txagg:
       base-url: http://mock-sources:8080
       connect-timeout: 2s
       response-timeout: 5s
+
+# Each source adapter's own retry, circuit breaker and bulkhead (ADR 0007), named after its source
+# and applied to its page fetch only. No instance is shared between sources. Only transient failures
+# (I/O errors, timeouts, 5xx answers) are retried and counted by a breaker: a
+# NonTransientSourceException (a 4xx, a body that cannot be read, a missing id or position, a bad
+# stored cursor) fails that customer's unit at once. A failed or rejected fetch fails the unit with
+# its cursor unchanged; there is no fallback.
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+        automatic-transition-from-open-to-half-open-enabled: true
+        permitted-number-of-calls-in-half-open-state: 2
+        ignore-exceptions:
+          - com.percyvalmasuku.txagg.ingestion.adapter.out.source.NonTransientSourceException
+          - io.github.resilience4j.bulkhead.BulkheadFullException
+    instances:
+      card:
+        base-config: default
+      eft:
+        base-config: default
+      cash-voucher:
+        base-config: default
+      pos:
+        base-config: default
+  bulkhead:
+    configs:
+      default:
+        # Calls of one source at the same time; one more is refused at once rather than queued.
+        max-concurrent-calls: 2
+        max-wait-duration: 0
+    instances:
+      card:
+        base-config: default
+      eft:
+        base-config: default
+      cash-voucher:
+        base-config: default
+      pos:
+        base-config: default
+  retry:
+    configs:
+      default:
+        # The first call and up to two retries, 500ms apart.
+        max-attempts: 3
+        wait-duration: 500ms
+        ignore-exceptions:
+          - com.percyvalmasuku.txagg.ingestion.adapter.out.source.NonTransientSourceException
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+          - io.github.resilience4j.bulkhead.BulkheadFullException
+    instances:
+      card:
+        base-config: default
+      eft:
+        base-config: default
+      cash-voucher:
+        base-config: default
+      pos:
+        base-config: default
 
 server:
   port: 8080

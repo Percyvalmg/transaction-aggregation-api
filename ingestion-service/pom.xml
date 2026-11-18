@@ -55,6 +55,16 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-kafka</artifactId>
     </dependency>
+    <!-- Each source adapter's own circuit breaker, bulkhead and retry (ADR 0007). The annotations
+         work through Spring AOP proxies, which need the AspectJ starter. -->
+    <dependency>
+      <groupId>io.github.resilience4j</groupId>
+      <artifactId>resilience4j-spring-boot4</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-aspectj</artifactId>
+    </dependency>
 
     <dependency>
       <groupId>org.springframework.boot</groupId>

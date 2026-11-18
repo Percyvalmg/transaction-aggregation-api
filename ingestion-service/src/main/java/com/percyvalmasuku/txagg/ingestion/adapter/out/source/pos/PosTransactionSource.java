@@ -1,10 +1,15 @@
 package com.percyvalmasuku.txagg.ingestion.adapter.out.source.pos;
 
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.NonTransientSourceException;
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.SourceFailures;
 import com.percyvalmasuku.txagg.ingestion.application.SourcePage;
 import com.percyvalmasuku.txagg.ingestion.application.TransactionSource;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalCandidate;
 import com.percyvalmasuku.txagg.ingestion.domain.Direction;
 import com.percyvalmasuku.txagg.ingestion.domain.Source;
+import io.github.resilience4j.bulkhead.annotation.Bulkhead;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import java.net.http.HttpClient;
 import java.util.HashMap;
 import java.util.List;
@@ -40,8 +45,17 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code 400} for a {@code startingAfter} the source does not know), an unreadable body, a body
  * that is not a JSON array, a non-empty page whose last sale has no string {@code saleId}, or a
  * timeout fails the fetch, with a message that names neither the URL, the body nor any id.
+ *
+ * <p>An I/O error, a timeout or a 5xx is transient: the fetch is retried and counts towards the
+ * circuit breaker. Anything else throws {@link NonTransientSourceException}, which neither does.
  */
 public class PosTransactionSource implements TransactionSource, AutoCloseable {
+
+    /**
+     * The name of this adapter's own retry, circuit breaker and bulkhead, configured under
+     * {@code resilience4j.*} in {@code application.yaml}.
+     */
+    public static final String RESILIENCE_INSTANCE = "pos";
 
     /** Sales per requested page: the most the description allows. */
     public static final int PAGE_LIMIT = 100;
@@ -75,11 +89,14 @@ public class PosTransactionSource implements TransactionSource, AutoCloseable {
     }
 
     @Override
+    @Retry(name = RESILIENCE_INSTANCE)
+    @CircuitBreaker(name = RESILIENCE_INSTANCE)
+    @Bulkhead(name = RESILIENCE_INSTANCE)
     public SourcePage fetchPage(UUID customerId, Optional<String> cursor) {
         Objects.requireNonNull(customerId, "customerId");
         Objects.requireNonNull(cursor, "cursor");
         if (cursor.isPresent() && cursor.get().isEmpty()) {
-            throw new IllegalStateException("the POS cursor is empty");
+            throw new NonTransientSourceException("the POS cursor is empty");
         }
 
         JsonNode sales = fetch(customerId, cursor);
@@ -88,7 +105,7 @@ public class PosTransactionSource implements TransactionSource, AutoCloseable {
         }
         String lastSaleId = string(sales.get(sales.size() - 1).get("saleId"));
         if (lastSaleId == null || lastSaleId.isEmpty()) {
-            throw new IllegalStateException("the POS source returned a page whose last sale has no saleId");
+            throw new NonTransientSourceException("the POS source returned a page whose last sale has no saleId");
         }
         List<CanonicalCandidate> candidates = sales.valueStream().map(PosTransactionSource::map).toList();
         return SourcePage.of(candidates, lastSaleId);
@@ -111,10 +128,10 @@ public class PosTransactionSource implements TransactionSource, AutoCloseable {
                     })
                     .accept(MediaType.APPLICATION_JSON)
                     .retrieve()
-                    // Any non-2xx fails the fetch, redirects included; the message names the status
-                    // only, never the URL or the body.
+                    // Any non-2xx fails the fetch, redirects included: a 5xx as transient, any other as
+                    // non-transient; the message names the status only, never the URL or the body.
                     .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
-                        throw new IllegalStateException("the POS source answered " + response.getStatusCode().value());
+                        throw SourceFailures.forStatus("the POS source", response.getStatusCode().value());
                     })
                     .body(byte[].class);
         } catch (RestClientException e) {
@@ -122,17 +139,17 @@ public class PosTransactionSource implements TransactionSource, AutoCloseable {
             throw new IllegalStateException("the POS source could not be read (" + e.getClass().getSimpleName() + ")");
         }
         if (body == null || body.length == 0) {
-            throw new IllegalStateException("the POS source returned no body");
+            throw new NonTransientSourceException("the POS source returned no body");
         }
         try {
             JsonNode root = MAPPER.readTree(body);
             if (root == null || !root.isArray()) {
-                throw new IllegalStateException("the POS source returned a body that is not a JSON array");
+                throw new NonTransientSourceException("the POS source returned a body that is not a JSON array");
             }
             return root;
         } catch (JacksonException _) {
             // Its message may quote the body.
-            throw new IllegalStateException("the POS source returned an unreadable body");
+            throw new NonTransientSourceException("the POS source returned an unreadable body");
         }
     }
 

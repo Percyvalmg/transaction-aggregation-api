@@ -7,6 +7,7 @@ import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.AccessTarget;
 import com.tngtech.archunit.core.domain.JavaAccess;
+import com.tngtech.archunit.core.domain.JavaAnnotation;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaConstructorCall;
@@ -27,6 +28,7 @@ import java.util.Set;
 final class ArchitectureRules {
 
     private static final String CONTRACTS = "com.percyvalmasuku.txagg.contracts..";
+    private static final String RESILIENCE4J = "io.github.resilience4j.";
 
     private static final Set<String> FLOATING_POINT =
             Set.of("float", "double", "java.lang.Float", "java.lang.Double");
@@ -141,6 +143,46 @@ final class ArchitectureRules {
                 .should().accessTargetWhere(producesToKafka())
                 .as("no class but the outbox relay produces to Kafka")
                 .allowEmptyShould(true);
+    }
+
+    /**
+     * Resilience4j annotations ({@code @Retry}, {@code @CircuitBreaker}, {@code @Bulkhead} and the
+     * rest) appear only on classes under {@code adapter.out}: on the class, a method, a constructor
+     * or a field. Resilience guards the calls to other systems, nothing else.
+     */
+    static ArchRule resilienceAnnotationsOnlyInOutboundAdapters(String root) {
+        return classes()
+                .that().resideInAPackage(root + "..")
+                .and().resideOutsideOfPackage(root + ".adapter.out..")
+                .should(notCarryResilience4jAnnotations())
+                .as("only classes under adapter.out carry Resilience4j annotations")
+                .allowEmptyShould(true);
+    }
+
+    private static ArchCondition<JavaClass> notCarryResilience4jAnnotations() {
+        return new ArchCondition<>("not carry Resilience4j annotations") {
+            @Override
+            public void check(JavaClass javaClass, ConditionEvents events) {
+                report(javaClass, javaClass.getAnnotations(), "class " + javaClass.getName(), events);
+                for (JavaCodeUnit codeUnit : javaClass.getCodeUnits()) {
+                    report(javaClass, codeUnit.getAnnotations(), codeUnit.getFullName(), events);
+                }
+                for (JavaField field : javaClass.getFields()) {
+                    report(javaClass, field.getAnnotations(), field.getFullName(), events);
+                }
+            }
+
+            private void report(
+                    JavaClass owner, Set<? extends JavaAnnotation<?>> annotations, String where,
+                    ConditionEvents events) {
+                for (JavaAnnotation<?> annotation : annotations) {
+                    String type = annotation.getRawType().getName();
+                    if (type.startsWith(RESILIENCE4J)) {
+                        events.add(SimpleConditionEvent.violated(owner, where + " is annotated with @" + type));
+                    }
+                }
+            }
+        };
     }
 
     private static DescribedPredicate<JavaAccess<?>> producesToKafka() {

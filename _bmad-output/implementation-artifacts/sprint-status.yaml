@@ -50,7 +50,7 @@ development_status:
   2-1-eft-and-bank-transfer-transactions-flow: review
   2-2-cash-voucher-transactions-flow: review
   2-3-point-of-sale-transactions-flow: review
-  2-4-a-failing-source-cannot-hurt-the-others: backlog
+  2-4-a-failing-source-cannot-hurt-the-others: review
   2-5-an-operator-sees-outcomes-per-source-and-isolation-is-proven: backlog
   epic-2-retrospective: optional
 

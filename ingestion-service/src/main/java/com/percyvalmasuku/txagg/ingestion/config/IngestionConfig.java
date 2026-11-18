@@ -19,6 +19,7 @@ import com.percyvalmasuku.txagg.ingestion.application.OutboxRelay;
 import com.percyvalmasuku.txagg.ingestion.application.PollRegisteredCustomers;
 import com.percyvalmasuku.txagg.ingestion.application.TransactionSource;
 import com.percyvalmasuku.txagg.ingestion.domain.Source;
+import io.micrometer.observation.ObservationRegistry;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
@@ -40,6 +41,10 @@ import org.springframework.transaction.PlatformTransactionManager;
  * Wires the ingestion unit of work with every {@link TransactionSource} adapter in the context, the
  * poll round over registered customers and wired sources, the outbox relay, the topic it publishes
  * to, and the two schedulers. Each scheduler can be switched off on its own.
+ *
+ * <p>The adapters are beans so that their {@code fetchPage} is called through the Resilience4j
+ * proxy (each adapter's own retry, circuit breaker and bulkhead, configured under
+ * {@code resilience4j.*}): the unit of work, another bean, makes the call.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
@@ -140,9 +145,14 @@ public class IngestionConfig {
     @ConditionalOnBooleanProperty(name = "txagg.ingestion.scheduler.enabled", matchIfMissing = true)
     static class SchedulerConfig {
 
+        /** One execution per wired source, on threads of its own (not Spring Boot's scheduler). */
         @Bean
-        PollScheduler pollScheduler(PollRegisteredCustomers poll) {
-            return new PollScheduler(poll);
+        PollScheduler pollScheduler(
+                PollRegisteredCustomers poll,
+                IngestionProperties properties,
+                ObjectProvider<ObservationRegistry> observations) {
+            return new PollScheduler(
+                    poll, properties.pollInterval(), observations.getIfAvailable(() -> ObservationRegistry.NOOP));
         }
     }
 

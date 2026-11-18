@@ -2,7 +2,9 @@ package com.percyvalmasuku.txagg.ingestion.adapter.out.source.eft;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.NonTransientSourceException;
 import com.percyvalmasuku.txagg.ingestion.application.SourcePage;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalCandidate;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalTransaction;
@@ -326,7 +328,7 @@ class EftTransactionSourceTest {
         responder = request -> Response.ok(template.formatted(payment("EFT-1")));
 
         assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty()))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(NonTransientSourceException.class)
                 .hasMessageNotContaining("EFT-1");
     }
 
@@ -338,7 +340,7 @@ class EftTransactionSourceTest {
         responder = request -> Response.ok(body);
 
         assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty()))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(NonTransientSourceException.class)
                 .hasMessageNotContaining(BODY_MARKER)
                 .hasMessageNotContaining("not json")
                 .hasMessageNotContaining("127.0.0.1");
@@ -350,10 +352,14 @@ class EftTransactionSourceTest {
         responder = request -> new Response(status, "{\"errorCode\":\"" + BODY_MARKER + "\"}", Duration.ZERO);
 
         assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty()))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(status >= 500 ? IllegalStateException.class : NonTransientSourceException.class)
                 .hasMessageNotContaining(BODY_MARKER)
                 .hasMessageNotContaining("127.0.0.1")
                 .hasMessageNotContaining(CUSTOMER.toString());
+        if (status >= 500) {
+            assertThat(catchThrowable(() -> source.fetchPage(CUSTOMER, Optional.empty())))
+                    .as("a 5xx is transient").isNotInstanceOf(NonTransientSourceException.class);
+        }
     }
 
     @ParameterizedTest
@@ -368,7 +374,7 @@ class EftTransactionSourceTest {
             exchange.close();
         });
 
-        assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty())).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty())).isInstanceOf(NonTransientSourceException.class);
         assertThat(requests).hasSize(1);
         assertThat(redirected).as("the redirect target received no request").isEmpty();
     }
@@ -382,6 +388,7 @@ class EftTransactionSourceTest {
         long started = System.nanoTime();
         assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty()))
                 .isInstanceOf(IllegalStateException.class)
+                .isNotInstanceOf(NonTransientSourceException.class)
                 .hasMessageNotContaining("127.0.0.1")
                 .hasMessageNotContaining(CUSTOMER.toString());
         Duration took = Duration.ofNanos(System.nanoTime() - started);
@@ -398,6 +405,7 @@ class EftTransactionSourceTest {
         try (unreachable) {
             assertThatThrownBy(() -> unreachable.fetchPage(CUSTOMER, Optional.empty()))
                     .isInstanceOf(IllegalStateException.class)
+                    .isNotInstanceOf(NonTransientSourceException.class)
                     .hasMessageNotContaining("127.0.0.1");
         }
     }

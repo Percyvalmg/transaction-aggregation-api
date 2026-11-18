@@ -1,10 +1,15 @@
 package com.percyvalmasuku.txagg.ingestion.adapter.out.source.eft;
 
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.NonTransientSourceException;
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.SourceFailures;
 import com.percyvalmasuku.txagg.ingestion.application.SourcePage;
 import com.percyvalmasuku.txagg.ingestion.application.TransactionSource;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalCandidate;
 import com.percyvalmasuku.txagg.ingestion.domain.Direction;
 import com.percyvalmasuku.txagg.ingestion.domain.Source;
+import io.github.resilience4j.bulkhead.annotation.Bulkhead;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import java.net.http.HttpClient;
 import java.time.ZoneId;
 import java.util.List;
@@ -32,8 +37,17 @@ import tools.jackson.databind.json.JsonMapper;
  * becomes a candidate that is rejected, never a failed page. A non-2xx status, an unreadable body,
  * a body without an {@code items} array, a batch with items but no {@code next}, or a timeout fails
  * the fetch, with a message that names neither the URL nor the body.
+ *
+ * <p>An I/O error, a timeout or a 5xx is transient: the fetch is retried and counts towards the
+ * circuit breaker. Anything else throws {@link NonTransientSourceException}, which neither does.
  */
 public class EftTransactionSource implements TransactionSource, AutoCloseable {
+
+    /**
+     * The name of this adapter's own retry, circuit breaker and bulkhead, configured under
+     * {@code resilience4j.*} in {@code application.yaml}.
+     */
+    public static final String RESILIENCE_INSTANCE = "eft";
 
     /** Records per requested batch: the most the description allows. */
     public static final int LIMIT = 100;
@@ -65,6 +79,9 @@ public class EftTransactionSource implements TransactionSource, AutoCloseable {
     }
 
     @Override
+    @Retry(name = RESILIENCE_INSTANCE)
+    @CircuitBreaker(name = RESILIENCE_INSTANCE)
+    @Bulkhead(name = RESILIENCE_INSTANCE)
     public SourcePage fetchPage(UUID customerId, Optional<String> cursor) {
         Objects.requireNonNull(customerId, "customerId");
         Objects.requireNonNull(cursor, "cursor");
@@ -72,14 +89,14 @@ public class EftTransactionSource implements TransactionSource, AutoCloseable {
         JsonNode body = fetch(customerId, cursor);
         JsonNode items = body.get("items");
         if (items == null || !items.isArray()) {
-            throw new IllegalStateException("the EFT source returned a body without an items array");
+            throw new NonTransientSourceException("the EFT source returned a body without an items array");
         }
         if (items.isEmpty()) {
             return SourcePage.empty();
         }
         JsonNode next = body.get("next");
         if (next == null || !next.isString() || next.stringValue().isBlank()) {
-            throw new IllegalStateException("the EFT source returned items without a next token");
+            throw new NonTransientSourceException("the EFT source returned items without a next token");
         }
         List<CanonicalCandidate> candidates = items.valueStream().map(EftTransactionSource::map).toList();
         return SourcePage.of(candidates, next.stringValue());
@@ -99,11 +116,10 @@ public class EftTransactionSource implements TransactionSource, AutoCloseable {
                     })
                     .accept(MediaType.APPLICATION_JSON)
                     .retrieve()
-                    // Any non-2xx fails the fetch, redirects included; the message names the status
-                    // only, never the URL or the body.
+                    // Any non-2xx fails the fetch, redirects included: a 5xx as transient, any other as
+                    // non-transient; the message names the status only, never the URL or the body.
                     .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
-                        throw new IllegalStateException(
-                                "the EFT source answered " + response.getStatusCode().value());
+                        throw SourceFailures.forStatus("the EFT source", response.getStatusCode().value());
                     })
                     .body(byte[].class);
         } catch (RestClientException e) {
@@ -111,17 +127,17 @@ public class EftTransactionSource implements TransactionSource, AutoCloseable {
             throw new IllegalStateException("the EFT source could not be read (" + e.getClass().getSimpleName() + ")");
         }
         if (body == null || body.length == 0) {
-            throw new IllegalStateException("the EFT source returned no body");
+            throw new NonTransientSourceException("the EFT source returned no body");
         }
         try {
             JsonNode root = JsonMapper.shared().readTree(body);
             if (root == null || !root.isObject()) {
-                throw new IllegalStateException("the EFT source returned a body that is not a JSON object");
+                throw new NonTransientSourceException("the EFT source returned a body that is not a JSON object");
             }
             return root;
         } catch (JacksonException _) {
             // Its message may quote the body.
-            throw new IllegalStateException("the EFT source returned an unreadable body");
+            throw new NonTransientSourceException("the EFT source returned an unreadable body");
         }
     }
 
