@@ -2,7 +2,9 @@ package com.percyvalmasuku.txagg.ingestion.adapter.out.source.pos;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.NonTransientSourceException;
 import com.percyvalmasuku.txagg.ingestion.application.SourcePage;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalCandidate;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalTransaction;
@@ -364,7 +366,7 @@ class PosTransactionSourceTest {
     void anEmptyCursorFailsTheFetchWithoutARequest() {
         Optional<String> empty = Optional.of("");
 
-        assertThatThrownBy(() -> source.fetchPage(CUSTOMER, empty)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> source.fetchPage(CUSTOMER, empty)).isInstanceOf(NonTransientSourceException.class);
         assertThat(requests).isEmpty();
     }
 
@@ -382,7 +384,7 @@ class PosTransactionSourceTest {
         Optional<String> noCursor = Optional.empty();
 
         assertThatThrownBy(() -> source.fetchPage(CUSTOMER, noCursor))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(NonTransientSourceException.class)
                 .hasMessageNotContaining("POS-0000")
                 .hasMessageNotContaining("127.0.0.1")
                 .hasMessageNotContaining(CUSTOMER.toString());
@@ -397,7 +399,7 @@ class PosTransactionSourceTest {
         Optional<String> noCursor = Optional.empty();
 
         assertThatThrownBy(() -> source.fetchPage(CUSTOMER, noCursor))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(NonTransientSourceException.class)
                 .hasMessageNotContaining(BODY_MARKER)
                 .hasMessageNotContaining("not json")
                 .hasMessageNotContaining("127.0.0.1");
@@ -409,7 +411,7 @@ class PosTransactionSourceTest {
         Optional<String> stale = Optional.of("POS-777777");
 
         assertThatThrownBy(() -> source.fetchPage(CUSTOMER, stale))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(NonTransientSourceException.class)
                 .hasMessageContaining("400")
                 .hasMessageNotContaining("POS-777777")
                 .hasMessageNotContaining("127.0.0.1")
@@ -425,10 +427,14 @@ class PosTransactionSourceTest {
         Optional<String> noCursor = Optional.empty();
 
         assertThatThrownBy(() -> source.fetchPage(CUSTOMER, noCursor))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(status >= 500 ? IllegalStateException.class : NonTransientSourceException.class)
                 .hasMessageNotContaining(BODY_MARKER)
                 .hasMessageNotContaining("127.0.0.1")
                 .hasMessageNotContaining(CUSTOMER.toString());
+        if (status >= 500) {
+            assertThat(catchThrowable(() -> source.fetchPage(CUSTOMER, Optional.empty())))
+                    .as("a 5xx is transient").isNotInstanceOf(NonTransientSourceException.class);
+        }
     }
 
     @Test
@@ -441,6 +447,7 @@ class PosTransactionSourceTest {
         long started = System.nanoTime();
         assertThatThrownBy(() -> source.fetchPage(CUSTOMER, noCursor))
                 .isInstanceOf(IllegalStateException.class)
+                .isNotInstanceOf(NonTransientSourceException.class)
                 .hasMessageNotContaining("127.0.0.1")
                 .hasMessageNotContaining(CUSTOMER.toString());
         Duration took = Duration.ofNanos(System.nanoTime() - started);
@@ -458,6 +465,7 @@ class PosTransactionSourceTest {
         try (unreachable) {
             assertThatThrownBy(() -> unreachable.fetchPage(CUSTOMER, noCursor))
                     .isInstanceOf(IllegalStateException.class)
+                    .isNotInstanceOf(NonTransientSourceException.class)
                     .hasMessageNotContaining("127.0.0.1");
         }
     }

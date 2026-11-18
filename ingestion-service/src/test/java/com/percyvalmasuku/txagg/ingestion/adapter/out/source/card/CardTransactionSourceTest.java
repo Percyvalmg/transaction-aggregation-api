@@ -2,7 +2,9 @@ package com.percyvalmasuku.txagg.ingestion.adapter.out.source.card;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.NonTransientSourceException;
 import com.percyvalmasuku.txagg.ingestion.application.SourcePage;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalCandidate;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalTransaction;
@@ -307,7 +309,7 @@ class CardTransactionSourceTest {
     void unreadableCursorFailsTheFetchWithoutARequest(String cursor) {
         Optional<String> unreadable = Optional.of(cursor);
         assertThatThrownBy(() -> source.fetchPage(CUSTOMER, unreadable))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(NonTransientSourceException.class);
         assertThat(requests).isEmpty();
     }
 
@@ -316,7 +318,12 @@ class CardTransactionSourceTest {
     void nonSuccessStatusFailsTheFetch(int status) {
         responder = query -> new Response(status, "{\"content\":[]}", Duration.ZERO);
 
-        assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty())).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty()))
+                .isInstanceOf(status >= 500 ? IllegalStateException.class : NonTransientSourceException.class);
+        if (status >= 500) {
+            assertThat(catchThrowable(() -> source.fetchPage(CUSTOMER, Optional.empty())))
+                    .as("a 5xx is transient").isNotInstanceOf(NonTransientSourceException.class);
+        }
     }
 
     @ParameterizedTest
@@ -331,7 +338,8 @@ class CardTransactionSourceTest {
             exchange.close();
         });
 
-        assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty())).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty()))
+                .isInstanceOf(NonTransientSourceException.class);
         assertThat(requests).hasSize(1);
         assertThat(redirected).as("the redirect target received no request").isEmpty();
     }
@@ -341,7 +349,8 @@ class CardTransactionSourceTest {
     void unreadableBodyFailsTheFetch(String body) {
         responder = query -> Response.ok(body);
 
-        assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty())).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty()))
+                .isInstanceOf(NonTransientSourceException.class);
     }
 
     @Test
@@ -352,7 +361,7 @@ class CardTransactionSourceTest {
         responder = query -> Response.ok("{\"content\":[" + content + "]}");
 
         assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty()))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(NonTransientSourceException.class);
     }
 
     @Test
@@ -362,7 +371,11 @@ class CardTransactionSourceTest {
         responder = query -> new Response(200, serve.answer(query).body(), Duration.ofSeconds(5));
 
         long started = System.nanoTime();
-        assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty())).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty()))
+                .isInstanceOf(RuntimeException.class)
+                .isNotInstanceOf(NonTransientSourceException.class)
+                .hasMessageNotContaining("127.0.0.1")
+                .hasMessageNotContaining(CUSTOMER.toString());
         Duration took = Duration.ofNanos(System.nanoTime() - started);
 
         assertThat(took).isLessThan(RESPONSE_TIMEOUT.plusSeconds(1));
@@ -376,7 +389,10 @@ class CardTransactionSourceTest {
                 URI.create("http://127.0.0.1:" + port), Duration.ofMillis(500), RESPONSE_TIMEOUT));
         try (unreachable) {
             assertThatThrownBy(() -> unreachable.fetchPage(CUSTOMER, Optional.empty()))
-                    .isInstanceOf(RuntimeException.class);
+                    .isInstanceOf(RuntimeException.class)
+                    .isNotInstanceOf(NonTransientSourceException.class)
+                    .hasMessageNotContaining("127.0.0.1")
+                    .hasMessageNotContaining(CUSTOMER.toString());
         }
     }
 

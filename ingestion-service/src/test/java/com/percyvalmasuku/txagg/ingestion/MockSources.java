@@ -89,6 +89,47 @@ final class MockSources implements AutoCloseable {
         }
     }
 
+    /**
+     * {@code PUT /admin/sources/{source}/faults}: replaces the source's faults; a field left out is
+     * normal.
+     *
+     * @param faults a JSON object such as {@code {"failNext":3}} or {@code {"hang":true}}
+     */
+    void setFaults(String source, String faults) {
+        send(HttpRequest.newBuilder(faultsUri(source))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(faults))
+                .build());
+    }
+
+    /** {@code DELETE /admin/sources/{source}/faults}: back to normal; releases hung requests. */
+    void resetFaults(String source) {
+        send(HttpRequest.newBuilder(faultsUri(source)).timeout(Duration.ofSeconds(10)).DELETE().build());
+    }
+
+    /** {@code DELETE} for each of the four sources. */
+    void resetAllFaults() {
+        for (String source : List.of("CARD", "EFT", "CASH_VOUCHER", "POS")) {
+            resetFaults(source);
+        }
+    }
+
+    /** {@code GET /admin/sources/{source}/faults}: the source's current faults. */
+    JsonNode faults(String source) {
+        return JsonMapper.shared().readTree(send(
+                HttpRequest.newBuilder(faultsUri(source)).timeout(Duration.ofSeconds(10)).GET().build()));
+    }
+
+    /** How many of the source's next requests the mock will still fail. */
+    int failNext(String source) {
+        return faults(source).path("failNext").intValue();
+    }
+
+    private URI faultsUri(String source) {
+        return baseUrl().resolve("/admin/sources/" + source + "/faults");
+    }
+
     /** The {@code next} token the EFT source returns once the customer is read to the end. */
     String eftEnd(UUID customerId) {
         String after = null;
@@ -140,10 +181,13 @@ final class MockSources implements AutoCloseable {
     }
 
     private String get(String pathAndQuery) {
-        HttpRequest request = HttpRequest.newBuilder(baseUrl().resolve(pathAndQuery))
+        return send(HttpRequest.newBuilder(baseUrl().resolve(pathAndQuery))
                 .timeout(Duration.ofSeconds(10))
                 .GET()
-                .build();
+                .build());
+    }
+
+    private static String send(HttpRequest request) {
         try {
             HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) {

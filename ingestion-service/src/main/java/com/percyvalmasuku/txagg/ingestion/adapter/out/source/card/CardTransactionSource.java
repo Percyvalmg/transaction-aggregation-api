@@ -1,10 +1,15 @@
 package com.percyvalmasuku.txagg.ingestion.adapter.out.source.card;
 
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.NonTransientSourceException;
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.SourceFailures;
 import com.percyvalmasuku.txagg.ingestion.application.SourcePage;
 import com.percyvalmasuku.txagg.ingestion.application.TransactionSource;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalCandidate;
 import com.percyvalmasuku.txagg.ingestion.domain.Direction;
 import com.percyvalmasuku.txagg.ingestion.domain.Source;
+import io.github.resilience4j.bulkhead.annotation.Bulkhead;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import java.math.BigDecimal;
 import java.net.http.HttpClient;
 import java.util.ArrayList;
@@ -18,6 +23,8 @@ import java.util.regex.Pattern;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -33,14 +40,23 @@ import tools.jackson.databind.json.JsonMapper;
  * by {@link CanonicalCandidate#normalise}. A record with a missing or wrong-typed field therefore
  * becomes a candidate that is rejected, never a failed page. A non-2xx status, an unreadable body,
  * a timeout or an unreadable cursor fails the fetch.
+ *
+ * <p>An I/O error, a timeout or a 5xx is transient: the fetch is retried and counts towards the
+ * circuit breaker. Anything else throws {@link NonTransientSourceException}, which neither does.
  */
 public class CardTransactionSource implements TransactionSource, AutoCloseable {
+
+    /**
+     * The name of this adapter's own retry, circuit breaker and bulkhead, configured under
+     * {@code resilience4j.*} in {@code application.yaml}.
+     */
+    public static final String RESILIENCE_INSTANCE = "card";
 
     /** Records per requested page: half the maximum the description allows. Never change it. */
     public static final int PAGE_SIZE = 100;
 
-    private static final Pattern CURSOR = Pattern.compile("^([0-9]{1,9}):([0-9]{1,9})$");
-    private static final Pattern MASKED_CARD = Pattern.compile("^XXXX-XXXX-XXXX-([0-9]{4})$");
+    private static final Pattern CURSOR = Pattern.compile("^(\\d{1,9}):(\\d{1,9})$");
+    private static final Pattern MASKED_CARD = Pattern.compile("^XXXX-XXXX-XXXX-(\\d{4})$");
 
     private final HttpClient httpClient;
     private final RestClient restClient;
@@ -66,13 +82,16 @@ public class CardTransactionSource implements TransactionSource, AutoCloseable {
     }
 
     @Override
+    @Retry(name = RESILIENCE_INSTANCE)
+    @CircuitBreaker(name = RESILIENCE_INSTANCE)
+    @Bulkhead(name = RESILIENCE_INSTANCE)
     public SourcePage fetchPage(UUID customerId, Optional<String> cursor) {
         Objects.requireNonNull(customerId, "customerId");
         Position from = cursor.map(Position::parse).orElse(Position.START);
 
         List<JsonNode> content = fetch(customerId, from.page());
         if (content.size() > PAGE_SIZE) {
-            throw new IllegalStateException("the card source returned more records than the page size");
+            throw new NonTransientSourceException("the card source returned more records than the page size");
         }
         if (content.size() <= from.position()) {
             return SourcePage.empty();
@@ -80,35 +99,45 @@ public class CardTransactionSource implements TransactionSource, AutoCloseable {
         Position next = content.size() == PAGE_SIZE
                 ? new Position(from.page() + 1, 0)
                 : new Position(from.page(), content.size());
-        List<CanonicalCandidate> candidates = new ArrayList<>(content.size() - from.position());
-        for (JsonNode record : content.subList(from.position(), content.size())) {
-            candidates.add(map(record));
-        }
+        List<CanonicalCandidate> candidates = content.subList(from.position(), content.size()).stream()
+                .map(CardTransactionSource::map)
+                .toList();
         return SourcePage.of(candidates, next.toString());
     }
 
     private List<JsonNode> fetch(UUID customerId, int page) {
-        byte[] body = restClient.get()
-                .uri(uri -> uri.path("/card/transactions")
-                        .queryParam("customerId", customerId)
-                        .queryParam("page", page)
-                        .queryParam("size", PAGE_SIZE)
-                        .build())
-                .accept(MediaType.APPLICATION_JSON)
-                .retrieve()
-                // Any non-2xx fails the fetch, redirects included; the message names the status
-                // only, never the URL or the body.
-                .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
-                    throw new IllegalStateException(
-                            "the card source answered " + response.getStatusCode().value());
-                })
-                .body(byte[].class);
-        if (body == null || body.length == 0) {
-            throw new IllegalStateException("the card source returned no body");
+        byte[] body;
+        try {
+            body = restClient.get()
+                    .uri(uri -> uri.path("/card/transactions")
+                            .queryParam("customerId", customerId)
+                            .queryParam("page", page)
+                            .queryParam("size", PAGE_SIZE)
+                            .build())
+                    .accept(MediaType.APPLICATION_JSON)
+                    .retrieve()
+                    // Any non-2xx fails the fetch, redirects included: a 5xx as transient, any other as
+                    // non-transient; the message names the status only, never the URL or the body.
+                    .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
+                        throw SourceFailures.forStatus("the card source", response.getStatusCode().value());
+                    })
+                    .body(byte[].class);
+        } catch (RestClientException e) {
+            // Its message names the URL; only the kind of failure is kept.
+            throw new IllegalStateException("the card source could not be read (" + e.getClass().getSimpleName() + ")");
         }
-        JsonNode content = JsonMapper.shared().readTree(body).path("content");
+        if (body == null || body.length == 0) {
+            throw new NonTransientSourceException("the card source returned no body");
+        }
+        JsonNode content;
+        try {
+            content = JsonMapper.shared().readTree(body).path("content");
+        } catch (JacksonException _) {
+            // Its message may quote the body.
+            throw new NonTransientSourceException("the card source returned an unreadable body");
+        }
         if (!content.isArray()) {
-            throw new IllegalStateException("the card source returned a body without a content array");
+            throw new NonTransientSourceException("the card source returned a body without a content array");
         }
         List<JsonNode> records = new ArrayList<>(content.size());
         content.forEach(records::add);
@@ -116,18 +145,18 @@ public class CardTransactionSource implements TransactionSource, AutoCloseable {
     }
 
     /** One {@code CardTransaction} as a candidate; nothing is checked here. */
-    static CanonicalCandidate map(JsonNode record) {
-        String currency = string(record.get("currency"));
+    static CanonicalCandidate map(JsonNode cardRecord) {
+        String currency = string(cardRecord.get("currency"));
         return new CanonicalCandidate(
-                string(record.get("transactionId")),
-                amount(record.get("amountMinor"), currency),
+                string(cardRecord.get("transactionId")),
+                amount(cardRecord.get("amountMinor"), currency),
                 currency,
-                direction(record.get("type")),
-                string(record.get("transactedAt")),
+                direction(cardRecord.get("type")),
+                string(cardRecord.get("transactedAt")),
                 null,
-                string(record.get("merchantName")),
-                asGiven(record.get("mcc")),
-                maskedCardRef(record.get("maskedCard")));
+                string(cardRecord.get("merchantName")),
+                asGiven(cardRecord.get("mcc")),
+                maskedCardRef(cardRecord.get("maskedCard")));
     }
 
     /** The text of a string node; null when absent or of another type. */
@@ -164,7 +193,7 @@ public class CardTransactionSource implements TransactionSource, AutoCloseable {
         }
         try {
             return Math.max(0, Currency.getInstance(currency).getDefaultFractionDigits());
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             return 0;
         }
     }
@@ -203,11 +232,11 @@ public class CardTransactionSource implements TransactionSource, AutoCloseable {
         static Position parse(String cursor) {
             Matcher matcher = CURSOR.matcher(cursor);
             if (!matcher.matches()) {
-                throw new IllegalArgumentException("unreadable card cursor");
+                throw new NonTransientSourceException("unreadable card cursor");
             }
             int position = Integer.parseInt(matcher.group(2));
             if (position >= PAGE_SIZE) {
-                throw new IllegalArgumentException("unreadable card cursor");
+                throw new NonTransientSourceException("unreadable card cursor");
             }
             return new Position(Integer.parseInt(matcher.group(1)), position);
         }

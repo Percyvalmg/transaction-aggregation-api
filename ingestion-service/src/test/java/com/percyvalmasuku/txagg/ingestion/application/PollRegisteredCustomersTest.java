@@ -175,6 +175,71 @@ class PollRegisteredCustomersTest {
     }
 
     @Test
+    void aSourcesRoundRunsTheUnitForEveryRegisteredCustomerOfThatSourceOnly() {
+        store.register(ALICE, BOB);
+        append(card, ALICE, "a", 3);
+        append(card, BOB, "b", 1);
+        append(eft, ALICE, "a", 2);
+
+        PollRegisteredCustomers poll = poll(List.of(Source.CARD, Source.EFT), card, eft);
+        PollRegisteredCustomers.Round round = poll.poll(Source.CARD);
+
+        assertThat(round).isEqualTo(new PollRegisteredCustomers.Round(2, 2, 0, 0, 4, 0));
+        assertThat(eft.fetches()).isZero();
+        assertThat(storedIds(Source.CARD, ALICE)).hasSize(3);
+        assertThat(storedIds(Source.CARD, BOB)).hasSize(1);
+        assertThat(poll.poll(Source.EFT)).isEqualTo(new PollRegisteredCustomers.Round(2, 2, 0, 0, 2, 0));
+    }
+
+    @Test
+    void aFailingSourcesRoundLeavesItsCursorsAndTheOtherSourcesRound() {
+        store.register(ALICE);
+        append(card, ALICE, "a", 2);
+        append(eft, ALICE, "a", 2);
+        eft.failFromFetch(1);
+        PollRegisteredCustomers poll = poll(List.of(Source.CARD, Source.EFT), card, eft);
+
+        assertThat(poll.poll(Source.EFT)).isEqualTo(new PollRegisteredCustomers.Round(1, 0, 1, 0, 0, 0));
+        assertThat(store.cursor(Source.EFT, ALICE).cursor()).isNull();
+        assertThat(poll.poll(Source.CARD)).isEqualTo(new PollRegisteredCustomers.Round(1, 1, 0, 0, 2, 0));
+    }
+
+    @Test
+    void aSourcesRoundEndsWhenTheRegistryCannotBeRead() {
+        store.register(ALICE);
+        append(card, ALICE, "a", 2);
+        PollRegisteredCustomers poll = poll(List.of(Source.CARD), card);
+        store.failNextRegistryRead();
+
+        assertThat(poll.poll(Source.CARD).units()).isZero();
+        assertThat(poll.poll(Source.CARD).stored()).isEqualTo(2);
+    }
+
+    @Test
+    void anInterruptedRoundRunsNoFurtherUnit() {
+        store.register(ALICE, BOB);
+        append(card, ALICE, "a", 1);
+        append(card, BOB, "b", 1);
+        PollRegisteredCustomers poll = poll(List.of(Source.CARD), card);
+
+        Thread.currentThread().interrupt();
+        try {
+            assertThat(poll.poll(Source.CARD).units()).isZero();
+            assertThat(poll.poll().units()).isZero();
+        } finally {
+            Thread.interrupted();
+        }
+        assertThat(card.fetches()).isZero();
+        assertThat(poll.poll(Source.CARD).units()).as("runs again once no longer interrupted").isEqualTo(2);
+    }
+
+    @Test
+    void theWiredSourcesAreListedInTheirPollingOrder() {
+        assertThat(poll(List.of(Source.EFT, Source.CARD), card, eft).sources())
+                .containsExactly(Source.EFT, Source.CARD);
+    }
+
+    @Test
     void noRegisteredCustomerMeansNoUnit() {
         PollRegisteredCustomers.Round round = poll(List.of(Source.CARD), card).poll();
 

@@ -1,10 +1,15 @@
 package com.percyvalmasuku.txagg.ingestion.adapter.out.source.cashvoucher;
 
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.NonTransientSourceException;
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.SourceFailures;
 import com.percyvalmasuku.txagg.ingestion.application.SourcePage;
 import com.percyvalmasuku.txagg.ingestion.application.TransactionSource;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalCandidate;
 import com.percyvalmasuku.txagg.ingestion.domain.Direction;
 import com.percyvalmasuku.txagg.ingestion.domain.Source;
+import io.github.resilience4j.bulkhead.annotation.Bulkhead;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import java.math.BigDecimal;
 import java.net.http.HttpClient;
 import java.util.List;
@@ -38,8 +43,17 @@ import tools.jackson.databind.json.JsonMapper;
  * non-negative integer, a non-2xx status, an unreadable body, a body without an {@code events}
  * array, events with a {@code lastSeq} that is missing, not an integer or not past the cursor, or a
  * timeout fails the fetch, with a message that names neither the URL nor the body.
+ *
+ * <p>An I/O error, a timeout or a 5xx is transient: the fetch is retried and counts towards the
+ * circuit breaker. Anything else throws {@link NonTransientSourceException}, which neither does.
  */
 public class CashVoucherTransactionSource implements TransactionSource, AutoCloseable {
+
+    /**
+     * The name of this adapter's own retry, circuit breaker and bulkhead, configured under
+     * {@code resilience4j.*} in {@code application.yaml}.
+     */
+    public static final String RESILIENCE_INSTANCE = "cash-voucher";
 
     /** Events per requested batch: the most the description allows. */
     public static final int MAX = 500;
@@ -86,6 +100,9 @@ public class CashVoucherTransactionSource implements TransactionSource, AutoClos
     }
 
     @Override
+    @Retry(name = RESILIENCE_INSTANCE)
+    @CircuitBreaker(name = RESILIENCE_INSTANCE)
+    @Bulkhead(name = RESILIENCE_INSTANCE)
     public SourcePage fetchPage(UUID customerId, Optional<String> cursor) {
         Objects.requireNonNull(customerId, "customerId");
         Objects.requireNonNull(cursor, "cursor");
@@ -94,17 +111,17 @@ public class CashVoucherTransactionSource implements TransactionSource, AutoClos
         JsonNode body = fetch(customerId, sinceSeq);
         JsonNode events = body.get("events");
         if (events == null || !events.isArray()) {
-            throw new IllegalStateException("the cash-voucher source returned a body without an events array");
+            throw new NonTransientSourceException("the cash-voucher source returned a body without an events array");
         }
         if (events.isEmpty()) {
             return SourcePage.empty();
         }
         JsonNode lastSeq = body.get("lastSeq");
         if (lastSeq == null || !lastSeq.isIntegralNumber() || !lastSeq.canConvertToLong()) {
-            throw new IllegalStateException("the cash-voucher source returned events without an integer lastSeq");
+            throw new NonTransientSourceException("the cash-voucher source returned events without an integer lastSeq");
         }
         if (lastSeq.longValue() <= sinceSeq) {
-            throw new IllegalStateException("the cash-voucher source returned a lastSeq that does not advance");
+            throw new NonTransientSourceException("the cash-voucher source returned a lastSeq that does not advance");
         }
         List<CanonicalCandidate> candidates = events.valueStream().map(CashVoucherTransactionSource::map).toList();
         return SourcePage.of(candidates, Long.toString(lastSeq.longValue()));
@@ -119,7 +136,7 @@ public class CashVoucherTransactionSource implements TransactionSource, AutoClos
                 // Past Long.MAX_VALUE: refused below.
             }
         }
-        throw new IllegalStateException("the cash-voucher cursor is not a non-negative integer");
+        throw new NonTransientSourceException("the cash-voucher cursor is not a non-negative integer");
     }
 
     private JsonNode fetch(UUID customerId, long sinceSeq) {
@@ -133,11 +150,10 @@ public class CashVoucherTransactionSource implements TransactionSource, AutoClos
                             .build())
                     .accept(MediaType.APPLICATION_JSON)
                     .retrieve()
-                    // Any non-2xx fails the fetch, redirects included; the message names the status
-                    // only, never the URL or the body.
+                    // Any non-2xx fails the fetch, redirects included: a 5xx as transient, any other as
+                    // non-transient; the message names the status only, never the URL or the body.
                     .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
-                        throw new IllegalStateException(
-                                "the cash-voucher source answered " + response.getStatusCode().value());
+                        throw SourceFailures.forStatus("the cash-voucher source", response.getStatusCode().value());
                     })
                     .body(byte[].class);
         } catch (RestClientException e) {
@@ -146,17 +162,17 @@ public class CashVoucherTransactionSource implements TransactionSource, AutoClos
                     "the cash-voucher source could not be read (" + e.getClass().getSimpleName() + ")");
         }
         if (body == null || body.length == 0) {
-            throw new IllegalStateException("the cash-voucher source returned no body");
+            throw new NonTransientSourceException("the cash-voucher source returned no body");
         }
         try {
             JsonNode root = MAPPER.readTree(body);
             if (root == null || !root.isObject()) {
-                throw new IllegalStateException("the cash-voucher source returned a body that is not a JSON object");
+                throw new NonTransientSourceException("the cash-voucher source returned a body that is not a JSON object");
             }
             return root;
         } catch (JacksonException _) {
             // Its message may quote the body.
-            throw new IllegalStateException("the cash-voucher source returned an unreadable body");
+            throw new NonTransientSourceException("the cash-voucher source returned an unreadable body");
         }
     }
 

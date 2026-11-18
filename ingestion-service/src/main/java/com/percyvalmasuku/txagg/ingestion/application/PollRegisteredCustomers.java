@@ -10,9 +10,12 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
 
 /**
- * One poll round: the unit of work for every registered customer and every wired source, one after
- * the other. A unit that fails or throws never stops the others; a registry that cannot be read
- * ends the round, and the next round tries again.
+ * A poll round: the unit of work for every registered customer, one after the other, for one source
+ * ({@link #poll(Source)}) or for every wired source ({@link #poll()}). A unit that fails or throws
+ * never stops the others; a registry that cannot be read ends the round, and the next round tries
+ * again. A round whose thread is interrupted, as when the scheduler stops, runs no further unit.
+ * The scheduler runs one round per source on its own execution, so a hung source holds back
+ * only its own round.
  *
  * <p>Log lines carry only {@code source} and {@code customerId} (NFR5). A unit's outcome is logged
  * at INFO when it stored, rejected or failed, and at DEBUG when there was nothing new.
@@ -20,6 +23,7 @@ import org.slf4j.event.Level;
 public class PollRegisteredCustomers {
 
     private static final Logger log = LoggerFactory.getLogger(PollRegisteredCustomers.class);
+    private static final String SOURCE = "source";
 
     private final IngestionStore store;
     private final FetchSourceForCustomer unit;
@@ -34,26 +38,58 @@ public class PollRegisteredCustomers {
         this.sources = List.copyOf(sources);
     }
 
-    /** Runs one round and returns its totals. */
+    /** The sources the unit has an adapter for, in the order {@link #poll()} polls them. */
+    public List<Source> sources() {
+        return sources;
+    }
+
+    /** Runs one round over every wired source and returns its totals. */
     public Round poll() {
-        List<UUID> customers;
-        try {
-            customers = store.registeredCustomers();
-        } catch (RuntimeException e) {
-            log.atWarn().log("Could not read the customer registry ({}); this poll round ends",
-                    e.getClass().getSimpleName());
-            return Round.NONE;
-        }
+        List<UUID> customers = registeredCustomers();
         Round round = Round.NONE;
         for (UUID customerId : customers) {
+            if (Thread.currentThread().isInterrupted()) {
+                break;
+            }
             for (Source source : sources) {
                 round = round.plus(runOne(source, customerId));
             }
         }
-        log.atDebug().log("Poll round ended: units={} succeeded={} failed={} notClaimed={} stored={} rejected={}",
+        logRound(null, round);
+        return round;
+    }
+
+    /** Runs one round over {@code source} only and returns its totals. */
+    public Round poll(Source source) {
+        Objects.requireNonNull(source, SOURCE);
+        Round round = Round.NONE;
+        for (UUID customerId : registeredCustomers()) {
+            if (Thread.currentThread().isInterrupted()) {
+                break;
+            }
+            round = round.plus(runOne(source, customerId));
+        }
+        logRound(source, round);
+        return round;
+    }
+
+    /** The registered customers; none when the registry cannot be read, which ends the round. */
+    private List<UUID> registeredCustomers() {
+        try {
+            return store.registeredCustomers();
+        } catch (RuntimeException e) {
+            log.atWarn().log("Could not read the customer registry ({}); this poll round ends",
+                    e.getClass().getSimpleName());
+            return List.of();
+        }
+    }
+
+    private static void logRound(Source source, Round round) {
+        log.atDebug()
+                .addKeyValue(SOURCE, source == null ? "ALL" : source)
+                .log("Poll round ended: units={} succeeded={} failed={} notClaimed={} stored={} rejected={}",
                         round.units(), round.succeeded(), round.failed(), round.notClaimed(),
                         round.stored(), round.rejected());
-        return round;
     }
 
     private UnitOutcome runOne(Source source, UUID customerId) {
@@ -62,7 +98,7 @@ public class PollRegisteredCustomers {
             outcome = unit.run(source, customerId);
         } catch (RuntimeException e) {
             log.atWarn()
-                    .addKeyValue("source", source)
+                    .addKeyValue(SOURCE, source)
                     .addKeyValue("customerId", customerId)
                     .log("Ingestion unit threw ({}); the other units go on", e.getClass().getSimpleName());
             return new UnitOutcome(UnitOutcome.Status.FAILED, 0, 0, 0, 0);
@@ -71,7 +107,7 @@ public class PollRegisteredCustomers {
                 || outcome.stored() > 0
                 || outcome.rejected() > 0;
         log.atLevel(worthTelling ? Level.INFO : Level.DEBUG)
-                .addKeyValue("source", source)
+                .addKeyValue(SOURCE, source)
                 .addKeyValue("customerId", customerId)
                 .log("Ingestion unit {}: stored={} duplicates={} rejected={} pages={}",
                         outcome.status(), outcome.stored(), outcome.duplicates(), outcome.rejected(),

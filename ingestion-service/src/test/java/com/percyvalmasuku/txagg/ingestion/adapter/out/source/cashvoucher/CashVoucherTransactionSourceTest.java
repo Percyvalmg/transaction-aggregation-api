@@ -2,7 +2,9 @@ package com.percyvalmasuku.txagg.ingestion.adapter.out.source.cashvoucher;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.NonTransientSourceException;
 import com.percyvalmasuku.txagg.ingestion.application.SourcePage;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalCandidate;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalTransaction;
@@ -350,7 +352,7 @@ class CashVoucherTransactionSourceTest {
     void aCursorThatIsNotANonNegativeLongFailsTheFetchWithoutARequest(String cursor) {
         Optional<String> stored = Optional.of(cursor);
 
-        assertThatThrownBy(() -> source.fetchPage(CUSTOMER, stored)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> source.fetchPage(CUSTOMER, stored)).isInstanceOf(NonTransientSourceException.class);
         assertThat(requests).isEmpty();
     }
 
@@ -378,7 +380,7 @@ class CashVoucherTransactionSourceTest {
         Optional<String> cursor = Optional.of("5");
 
         assertThatThrownBy(() -> source.fetchPage(CUSTOMER, cursor))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(NonTransientSourceException.class)
                 .hasMessageNotContaining("CV-1")
                 .hasMessageNotContaining("127.0.0.1")
                 .hasMessageNotContaining(baseUrl)
@@ -394,7 +396,7 @@ class CashVoucherTransactionSourceTest {
         responder = request -> Response.ok(body);
 
         assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty()))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(NonTransientSourceException.class)
                 .hasMessageNotContaining(BODY_MARKER)
                 .hasMessageNotContaining("not json")
                 .hasMessageNotContaining("127.0.0.1");
@@ -406,10 +408,14 @@ class CashVoucherTransactionSourceTest {
         responder = request -> new Response(status, "{\"status\":400,\"detail\":\"" + BODY_MARKER + "\"}", Duration.ZERO);
 
         assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty()))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(status >= 500 ? IllegalStateException.class : NonTransientSourceException.class)
                 .hasMessageNotContaining(BODY_MARKER)
                 .hasMessageNotContaining("127.0.0.1")
                 .hasMessageNotContaining(CUSTOMER.toString());
+        if (status >= 500) {
+            assertThat(catchThrowable(() -> source.fetchPage(CUSTOMER, Optional.empty())))
+                    .as("a 5xx is transient").isNotInstanceOf(NonTransientSourceException.class);
+        }
     }
 
     @Test
@@ -421,6 +427,7 @@ class CashVoucherTransactionSourceTest {
         long started = System.nanoTime();
         assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty()))
                 .isInstanceOf(IllegalStateException.class)
+                .isNotInstanceOf(NonTransientSourceException.class)
                 .hasMessageNotContaining("127.0.0.1")
                 .hasMessageNotContaining(CUSTOMER.toString());
         Duration took = Duration.ofNanos(System.nanoTime() - started);
@@ -438,6 +445,7 @@ class CashVoucherTransactionSourceTest {
         try (unreachable) {
             assertThatThrownBy(() -> unreachable.fetchPage(CUSTOMER, noCursor))
                     .isInstanceOf(IllegalStateException.class)
+                    .isNotInstanceOf(NonTransientSourceException.class)
                     .hasMessageNotContaining("127.0.0.1");
         }
     }

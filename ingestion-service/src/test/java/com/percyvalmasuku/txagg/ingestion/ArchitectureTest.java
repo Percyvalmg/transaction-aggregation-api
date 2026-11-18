@@ -46,7 +46,8 @@ class ArchitectureTest {
                 ArchitectureRules::coreIsFreeOfInfrastructureLibraries,
                 ArchitectureRules::coreUsesNoFloatingPoint,
                 ArchitectureRules::onlyConfigReadsTheSystemClock,
-                ArchitectureRules::onlyTheRelayProduces);
+                ArchitectureRules::onlyTheRelayProduces,
+                ArchitectureRules::resilienceAnnotationsOnlyInOutboundAdapters);
     }
 
     @ParameterizedTest
@@ -186,6 +187,34 @@ class ArchitectureTest {
         assertThat(violations)
                 .noneMatch(mentions("adapter.out.messaging.KafkaOutboxRelay"))
                 .noneMatch(mentions("config.ConfigWiresKafkaTemplate"));
+    }
+
+    @Test
+    void resilienceRuleFailsOnAnnotationsOutsideOutboundAdapters() {
+        List<String> violations =
+                violations(ArchitectureRules.resilienceAnnotationsOnlyInOutboundAdapters(FIXTURE));
+
+        assertThat(violations)
+                .anyMatch(violation("adapter.in.InboundRetries", "io.github.resilience4j.retry.annotation.Retry"))
+                .anyMatch(violation("adapter.in.InboundRetries", "io.github.resilience4j.bulkhead.annotation.Bulkhead"))
+                .anyMatch(violation("config.ConfigGuardedByCircuitBreaker",
+                        "io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker"))
+                .noneMatch(mentions("adapter.out.OutboundGuardedByResilience4j"))
+                .hasSize(3);
+    }
+
+    @Test
+    void theFourSourceAdaptersCarryTheirOwnResilienceAnnotations() {
+        List<String> annotated = SERVICE_CLASSES.stream()
+                .filter(javaClass -> javaClass.getMethods().stream().anyMatch(method -> method.getAnnotations()
+                        .stream().anyMatch(a -> a.getRawType().getName().startsWith("io.github.resilience4j."))))
+                .map(javaClass -> javaClass.getPackageName().substring(SERVICE.length() + 1))
+                .sorted()
+                .toList();
+
+        assertThat(annotated).containsExactly(
+                "adapter.out.source.card", "adapter.out.source.cashvoucher", "adapter.out.source.eft",
+                "adapter.out.source.pos");
     }
 
     private static List<String> violations(ArchRule rule) {

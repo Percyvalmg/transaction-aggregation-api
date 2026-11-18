@@ -46,6 +46,8 @@
     <openapi-request-validator.version>3.0.0</openapi-request-validator.version>
     <!-- Generates the query-api OpenAPI description and serves Swagger UI. -->
     <springdoc.version>3.2.0</springdoc.version>
+    <!-- Per-source circuit breaker, bulkhead and retry of the ingestion adapters (ADR 0007). -->
+    <resilience4j.version>2.4.0</resilience4j.version>
 
     <!-- -DskipTests skips every test, as usual. -DskipUnitTests=true skips *Test and leaves *IT running. -->
     <skipTests>false</skipTests>
@@ -90,6 +92,11 @@
         <groupId>org.springdoc</groupId>
         <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
         <version>${springdoc.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.resilience4j</groupId>
+        <artifactId>resilience4j-spring-boot4</artifactId>
+        <version>${resilience4j.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>

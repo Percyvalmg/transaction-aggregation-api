@@ -153,6 +153,64 @@ marked published only after the broker acknowledged it, so a broker outage or a 
 events but loses none; delivery is at-least-once, and a resent event keeps its `eventId`. The event
 schemas, the topic name and the Kafka client settings every service imports live in `contracts`.
 
+### Fail and heal a source
+
+A test and demonstration control over synthetic data: the mock's fault endpoint makes one source
+slow, hung or failing while the other three stay normal. It is published on the mock's host port
+(`MOCK_SOURCES_PORT`, default 8082), needs no token and holds its settings in memory only, so a
+mock restart heals every source. Each source (`CARD`, `EFT`, `CASH_VOUCHER`, `POS`) has four
+settings: `latencyMs` (0 to 60000, added to every request), `hang` (`true` holds every request
+until the hang is cleared or reset, at most 5 minutes), `errorRate` (0 to 1, the share of requests
+that fail) and `failNext` (0 to 1000, how many of the next requests fail, counted down as they do).
+A failed request gets `503` with `{"error":"injected_failure"}`. Faults apply only to that source's
+data path; the admin endpoints and the health probes are never faulted.
+
+```bash
+# Fail every POS call; the other sources stay normal.
+curl -s -X PUT http://localhost:8082/admin/sources/POS/faults \
+  -H 'Content-Type: application/json' -d '{"errorRate":1}'
+# Read the current settings: {"latencyMs":0,"hang":false,"errorRate":1,"failNext":0}
+curl -s http://localhost:8082/admin/sources/POS/faults
+# Fail the next 1000 POS calls instead: once the breaker opens, failNext stops counting down,
+# because the calls no longer reach the mock.
+curl -s -X PUT http://localhost:8082/admin/sources/POS/faults \
+  -H 'Content-Type: application/json' -d '{"failNext":1000}'
+# Hang POS, or slow it down by two seconds.
+curl -s -X PUT http://localhost:8082/admin/sources/POS/faults \
+  -H 'Content-Type: application/json' -d '{"hang":true}'
+curl -s -X PUT http://localhost:8082/admin/sources/POS/faults \
+  -H 'Content-Type: application/json' -d '{"latencyMs":2000}'
+# Heal POS: back to normal.
+curl -s -X DELETE http://localhost:8082/admin/sources/POS/faults
+```
+
+`PUT` replaces all four settings (a field left out is normal); `DELETE` resets the source and
+releases its hung requests at once (a request already in its added latency still finishes that
+delay). An unknown source, an unknown field or a value out of range gets `400` with
+`{"reason":"…"}`, which names the rule broken, never the value sent.
+
+What to observe: `docker compose logs -f ingestion-service | grep 'Ingestion unit'` shows the failed
+source's units ending `FAILED` while the other sources' units keep storing, and
+`GET /transactions` keeps listing the other sources' new transactions. In `ingestion-service`, each
+adapter's page fetch has its own Resilience4j retry, circuit breaker and bulkhead, named `card`,
+`eft`, `cash-voucher` and `pos` and configured under `resilience4j.*` in its `application.yaml`;
+no instance is shared between sources:
+
+- **Transient failures** (an I/O error, a timeout, a `5xx` such as the injected `503`) are retried,
+  three attempts 500 ms apart, and counted by the source's breaker. Once at least 5 calls are
+  recorded and half or more of the last 10 failed, the breaker opens and further calls are refused without reaching the source; after
+  30 seconds it lets 2 trial calls through (half-open) and closes again by itself when they
+  succeed. The next poll then ingests everything that arrived meanwhile, exactly once.
+- **Non-transient failures** (a `4xx`, such as the `400` for a POS `startingAfter` the mock no
+  longer knows after a restart; a body that cannot be read; a missing id or position; a stored
+  cursor that cannot be read) fail only that customer's unit, once, without a retry, and the breaker
+  ignores them, so one customer's bad data cannot stop the source for every other customer.
+- A failed or refused fetch fails its unit with the cursor where it was: no partial page is stored.
+- Each source is polled on its own thread, so a hung or slow source neither delays nor skips the
+  others' polls. The bulkhead (2 calls of a source at a time, a third refused at once) guards a
+  source against concurrent callers, such as the on-demand sync of Epic 6; the single poll thread
+  of a source never fills it.
+
 ## Build and test
 
 For development, with JDK 25 (Temurin) and Docker. The order is the one CI uses.
