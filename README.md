@@ -189,7 +189,40 @@ releases its hung requests at once (a request already in its added latency still
 delay). An unknown source, an unknown field or a value out of range gets `400` with
 `{"reason":"…"}`, which names the rule broken, never the value sent.
 
-What to observe: `docker compose logs -f ingestion-service | grep 'Ingestion unit'` shows the failed
+#### What to observe
+
+Which source is unhealthy shows in `ingestion-service`'s metrics, exported over OTLP to the
+`otel-lgtm` backend (every 30 seconds, `TXAGG_OTLP_METRICS_STEP`) and read in Grafana
+(http://localhost:3000, `GRAFANA_PORT`; Explore, Prometheus datasource), or from the shell through
+Grafana's Prometheus datasource proxy, which needs no login:
+
+| Metric (as Prometheus names it) | Tags | Counts |
+|---|---|---|
+| `txagg_ingestion_units_total` | `source`, `outcome` | ingestion units (one source, one customer) that ended: `success` read the source to the end, `failure` failed (an error after retries, a `4xx`, a store failure), `rejected` ended because the source's open circuit breaker or full bulkhead refused its call (earlier attempts or pages of the same unit may have reached the source) |
+| `txagg_ingestion_records_ingested_total` | `source` | transactions newly stored, counted once their page is committed |
+| `txagg_ingestion_records_rejected_total` | `source` | source records skipped because they could not be normalised |
+| `resilience4j_circuitbreaker_state` | `name`, `state` | 1 for the current state of each breaker (`card`, `eft`, `cash-voucher`, `pos`): `closed`, `open`, `half_open`, … |
+| `resilience4j_circuitbreaker_not_permitted_calls_total`, `resilience4j_circuitbreaker_failure_rate`, `resilience4j_circuitbreaker_calls_milliseconds_count`, `resilience4j_bulkhead_available_concurrent_calls`, `resilience4j_retry_calls_total` | `name`, `kind` | per instance: calls refused while open, failure rate, calls by `kind` (`successful`, `failed`, `ignored`), free bulkhead slots, retries by `kind` |
+
+`source` is `CARD`, `EFT`, `CASH_VOUCHER` or `POS`. No tag holds a customer id, a description or a
+card reference.
+
+```bash
+# Units by source and outcome: with POS failed, POS's failure and then rejected counts rise while
+# the other three sources' success counts keep rising.
+curl -s -G http://localhost:3000/api/datasources/proxy/uid/prometheus/api/v1/query \
+  --data-urlencode 'query=sum by (source, outcome) (txagg_ingestion_units_total)'
+# The state each breaker is in: pos shows open while POS fails, then half_open and closed by itself
+# once healed.
+curl -s -G http://localhost:3000/api/datasources/proxy/uid/prometheus/api/v1/query \
+  --data-urlencode 'query=resilience4j_circuitbreaker_state == 1'
+# Records stored per source: POS catches up after healing.
+curl -s -G http://localhost:3000/api/datasources/proxy/uid/prometheus/api/v1/query \
+  --data-urlencode 'query=sum by (source) (txagg_ingestion_records_ingested_total)'
+```
+
+A value appears up to one export step after it changes. The logs say the same per unit:
+`docker compose logs -f ingestion-service | grep 'Ingestion unit'` shows the failed
 source's units ending `FAILED` while the other sources' units keep storing, and
 `GET /transactions` keeps listing the other sources' new transactions. In `ingestion-service`, each
 adapter's page fetch has its own Resilience4j retry, circuit breaker and bulkhead, named `card`,
@@ -225,8 +258,15 @@ docker compose -f compose.yaml -f compose.e2e.yaml up --detach --wait   # start 
 
 The end-to-end suite runs only under `-Pe2e`, against a stack that is already running; it never
 starts or stops a container. `compose.e2e.yaml` switches the mock's background generator off, so
-each customer's card, EFT, cash-voucher and POS totals are fixed while the suite checks that the API
-reaches exactly their sum.
+each customer's card, EFT, cash-voucher and POS totals change only through the suite's own emits,
+which the walkthrough test reads live from the mock when it checks that the API reaches exactly their
+sum. The e2e classes must run one after another, not in parallel: the isolation test fails POS for
+every customer while it runs. `compose.e2e.yaml` also shortens the ingestion poll interval (5 s), the circuit breakers'
+open wait (10 s) and the metrics export step (5 s). The isolation test fails POS through the mock's
+fault endpoint, emits new records for all four sources, checks that the other three are listed and
+counted as `success` while POS's `failure`/`rejected` count rises, then heals POS and checks that
+its accumulated records appear exactly once with no other step; it reads the counters through
+Grafana as above and always heals POS when it ends.
 It follows the walkthrough above (a token from Keycloak on its host port, then `GET /transactions`),
 waits up to two minutes for every card, EFT, cash-voucher and POS record to arrive with no ingestion
 request made, and checks

@@ -120,7 +120,7 @@ class WalkthroughIT {
     }
 
     /** Every page of the customer's list, following {@code nextCursor} to the end. */
-    private static List<JsonNode> allTransactions(String token) {
+    static List<JsonNode> allTransactions(String token) {
         List<JsonNode> items = new ArrayList<>();
         String cursor = null;
         do {

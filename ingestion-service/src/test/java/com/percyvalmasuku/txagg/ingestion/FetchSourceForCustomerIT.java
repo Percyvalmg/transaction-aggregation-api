@@ -14,6 +14,7 @@ import com.percyvalmasuku.txagg.ingestion.application.IngestionStore;
 import com.percyvalmasuku.txagg.ingestion.application.UnitOutcome;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.FakeSource;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.MutableClock;
+import com.percyvalmasuku.txagg.ingestion.application.fakes.RecordingIngestionMetrics;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.Records;
 import com.percyvalmasuku.txagg.ingestion.config.IngestionProperties;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalCandidate;
@@ -56,7 +57,7 @@ class FetchSourceForCustomerIT extends SharedDatabaseContext {
     }
 
     private FetchSourceForCustomer unit(FakeSource fake) {
-        return new FetchSourceForCustomer(store, List.of(fake), clock, LEASE);
+        return new FetchSourceForCustomer(store, List.of(fake), clock, LEASE, new RecordingIngestionMetrics());
     }
 
     private static List<String> ids(Source source, int from, int to) {

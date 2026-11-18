@@ -80,6 +80,10 @@ final class Stack {
         return baseUrl("MOCK_SOURCES_PORT", "8082");
     }
 
+    static String grafana() {
+        return baseUrl("GRAFANA_PORT", "3000");
+    }
+
     static HttpResponse<String> get(String url, Map<String, String> headers) {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(url)).timeout(REQUEST_TIMEOUT).GET();
         headers.forEach(request::header);
@@ -99,6 +103,25 @@ final class Stack {
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build());
+    }
+
+    static HttpResponse<String> postJson(String url, String json) {
+        return send(jsonRequest(url).POST(HttpRequest.BodyPublishers.ofString(json)).build());
+    }
+
+    static HttpResponse<String> putJson(String url, String json) {
+        return send(jsonRequest(url).PUT(HttpRequest.BodyPublishers.ofString(json)).build());
+    }
+
+    static HttpResponse<String> delete(String url) {
+        return send(HttpRequest.newBuilder(URI.create(url)).timeout(REQUEST_TIMEOUT).DELETE().build());
+    }
+
+    private static HttpRequest.Builder jsonRequest(String url) {
+        return HttpRequest.newBuilder(URI.create(url))
+                .timeout(REQUEST_TIMEOUT)
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json");
     }
 
     static JsonNode json(HttpResponse<String> response) {

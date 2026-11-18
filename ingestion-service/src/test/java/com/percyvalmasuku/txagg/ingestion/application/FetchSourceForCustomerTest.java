@@ -7,6 +7,10 @@ import com.percyvalmasuku.txagg.ingestion.application.fakes.FakeSource;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.InMemoryIngestionStore;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.MutableClock;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.PageNumberCardSource;
+import com.percyvalmasuku.txagg.ingestion.application.fakes.RecordingIngestionMetrics;
+import com.percyvalmasuku.txagg.ingestion.application.fakes.RecordingIngestionMetrics.PageCommitted;
+import com.percyvalmasuku.txagg.ingestion.application.fakes.RecordingIngestionMetrics.UnitFailed;
+import com.percyvalmasuku.txagg.ingestion.application.fakes.RecordingIngestionMetrics.UnitSucceeded;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.Records;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalCandidate;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalTransaction;
@@ -30,13 +34,14 @@ class FetchSourceForCustomerTest {
 
     private final InMemoryIngestionStore store = new InMemoryIngestionStore();
     private final MutableClock clock = new MutableClock(START);
+    private final RecordingIngestionMetrics metrics = new RecordingIngestionMetrics();
 
     static List<FakeSource> fakes() {
         return FakeSource.all(2);
     }
 
     private FetchSourceForCustomer useCase(TransactionSource... sources) {
-        return new FetchSourceForCustomer(store, List.of(sources), clock, LEASE);
+        return new FetchSourceForCustomer(store, List.of(sources), clock, LEASE, metrics);
     }
 
     private static void appendRecords(FakeSource fake, int from, int count) {
@@ -184,6 +189,11 @@ class FetchSourceForCustomerTest {
 
         assertThat(outcome).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 0, 3, 0, 2));
         assertThat(store.transactions()).hasSize(3);
+        // Ingested counts rows newly stored, not records accepted: the re-fetched pages count nothing.
+        assertThat(metrics.calls().subList(3, metrics.calls().size())).containsExactly(
+                new PageCommitted(Source.CARD, 0, 0),
+                new PageCommitted(Source.CARD, 0, 0),
+                new UnitSucceeded(Source.CARD));
     }
 
     @Test
@@ -258,19 +268,112 @@ class FetchSourceForCustomerTest {
     }
 
     @Test
+    void metricsOfASuccessfulUnitCountEachCommittedPageThenTheSuccess() {
+        FakeSource fake = new PageNumberCardSource(3);
+        fake.append(CUSTOMER,
+                Records.candidate(Source.CARD, "C-1", START),
+                Records.candidate(Source.CARD, "C-2", START),
+                Records.candidate(Source.CARD, "C-3", START, "-1", "ZAR"),
+                Records.candidate(Source.CARD, "C-4", START),
+                Records.candidate(Source.CARD, "C-5", START),
+                Records.candidate(Source.CARD, "C-6", START));
+
+        useCase(fake).run(Source.CARD, CUSTOMER);
+
+        // Two pages, five stored, one rejected.
+        assertThat(metrics.calls()).containsExactly(
+                new PageCommitted(Source.CARD, 2, 1),
+                new PageCommitted(Source.CARD, 3, 0),
+                new UnitSucceeded(Source.CARD));
+    }
+
+    @Test
+    void metricsOfAFetchFailureKeepThePagesCommittedBefore() {
+        FakeSource fake = new PageNumberCardSource(2);
+        appendRecords(fake, 0, 5);
+        fake.failFromFetch(2);
+
+        useCase(fake).run(Source.CARD, CUSTOMER);
+
+        assertThat(metrics.calls()).containsExactly(
+                new PageCommitted(Source.CARD, 2, 0),
+                new UnitFailed(Source.CARD, IllegalStateException.class));
+    }
+
+    @Test
+    void metricsOfAStoreFailureDoNotCountThatPage() {
+        FakeSource fake = new PageNumberCardSource(2);
+        appendRecords(fake, 0, 2);
+        store.failNextStore();
+
+        useCase(fake).run(Source.CARD, CUSTOMER);
+
+        assertThat(metrics.calls()).containsExactly(new UnitFailed(Source.CARD, IllegalStateException.class));
+    }
+
+    @Test
+    void metricsOfAFailedClaimCountAFailure() {
+        FakeSource fake = new PageNumberCardSource(2);
+        store.failNextClaim();
+
+        useCase(fake).run(Source.CARD, CUSTOMER);
+
+        assertThat(metrics.calls()).containsExactly(new UnitFailed(Source.CARD, IllegalStateException.class));
+    }
+
+    @Test
+    void metricsOfAnUnclaimedUnitCountNothing() {
+        FakeSource fake = new PageNumberCardSource(2);
+        appendRecords(fake, 0, 2);
+        store.setCursor(Source.CARD, CUSTOMER,
+                new InMemoryIngestionStore.Cursor(null, START.plusSeconds(60), UUID.randomUUID()));
+
+        useCase(fake).run(Source.CARD, CUSTOMER);
+
+        assertThat(metrics.calls()).isEmpty();
+    }
+
+    @Test
+    void metricsReceiveTheExceptionThatFailedTheFetchSoTheAdapterCanClassifyIt() {
+        class Refused extends RuntimeException {
+            Refused() {
+                super("refused");
+            }
+        }
+        TransactionSource refusing = new TransactionSource() {
+            @Override
+            public Source source() {
+                return Source.POS;
+            }
+
+            @Override
+            public SourcePage fetchPage(UUID customerId, Optional<String> cursor) {
+                throw new Refused();
+            }
+        };
+
+        useCase(refusing).run(Source.POS, CUSTOMER);
+
+        assertThat(metrics.calls()).containsExactly(new UnitFailed(Source.POS, Refused.class));
+    }
+
+    @Test
     void unknownSourceIsAProgrammingError() {
-        assertThatThrownBy(() -> useCase().run(Source.POS, CUSTOMER)).isInstanceOf(IllegalArgumentException.class);
+        FetchSourceForCustomer unit = useCase();
+        assertThatThrownBy(() -> unit.run(Source.POS, CUSTOMER)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void twoAdaptersForOneSourceAreRefused() {
-        assertThatThrownBy(() -> useCase(new PageNumberCardSource(1), new PageNumberCardSource(2)))
-                .isInstanceOf(IllegalArgumentException.class);
+        FakeSource one = new PageNumberCardSource(1);
+        FakeSource two = new PageNumberCardSource(2);
+        assertThatThrownBy(() -> useCase(one, two)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void aPageWithRecordsMustNameTheNextCursor() {
-        assertThatThrownBy(() -> new SourcePage(List.of(Records.candidate(Source.POS, "P-1", START)), Optional.empty()))
-                .isInstanceOf(IllegalArgumentException.class);
+        List<CanonicalCandidate> records = List.of(Records.candidate(Source.POS, "P-1", START));
+        Optional<String> noCursor = Optional.empty();
+        assertThatThrownBy(() -> new SourcePage(records, noCursor)).isInstanceOf(IllegalArgumentException.class);
     }
 }

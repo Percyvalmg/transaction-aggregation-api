@@ -12,6 +12,7 @@ import com.percyvalmasuku.txagg.ingestion.application.fakes.InMemoryIngestionSto
 import com.percyvalmasuku.txagg.ingestion.application.fakes.MutableClock;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.OpaqueTokenEftSource;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.PageNumberCardSource;
+import com.percyvalmasuku.txagg.ingestion.application.fakes.RecordingIngestionMetrics;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.Records;
 import com.percyvalmasuku.txagg.ingestion.domain.Source;
 import io.micrometer.observation.Observation;
@@ -57,7 +58,8 @@ class PollSchedulerTest {
         List<TransactionSource> wired = List.of(sources);
         PollRegisteredCustomers poll = new PollRegisteredCustomers(
                 store,
-                new FetchSourceForCustomer(store, wired, clock, Duration.ofMinutes(2)),
+                new FetchSourceForCustomer(
+                        store, wired, clock, Duration.ofMinutes(2), new RecordingIngestionMetrics()),
                 wired.stream().map(TransactionSource::source).toList());
         scheduler = new PollScheduler(poll, INTERVAL, observations);
         return scheduler;

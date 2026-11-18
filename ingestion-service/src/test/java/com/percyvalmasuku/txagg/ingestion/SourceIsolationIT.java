@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
+import com.percyvalmasuku.txagg.ingestion.adapter.out.metrics.MicrometerIngestionMetrics;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.NonTransientSourceException;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.card.CardTransactionSource;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.cashvoucher.CashVoucherTransactionSource;
@@ -23,6 +24,10 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.github.resilience4j.retry.Retry;
 import io.github.resilience4j.retry.RetryConfig;
 import io.github.resilience4j.retry.RetryRegistry;
+import io.micrometer.core.instrument.Meter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Tag;
+import io.micrometer.core.instrument.composite.CompositeMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
@@ -30,9 +35,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -99,6 +106,9 @@ class SourceIsolationIT extends SharedDatabaseContext {
     @Autowired
     private RetryRegistry retries;
 
+    @Autowired
+    private MeterRegistry meters;
+
     private final List<UUID> customers = MockSources.demoCustomers();
 
     @BeforeEach
@@ -123,6 +133,36 @@ class SourceIsolationIT extends SharedDatabaseContext {
 
         assertThat(breakers.circuitBreaker("pos")).isNotSameAs(breakers.circuitBreaker("card"));
         assertThat(bulkheads.bulkhead("pos")).isNotSameAs(bulkheads.bulkhead("card"));
+    }
+
+    @Test
+    void theIngestionCountersAndEachInstancesBreakerAndBulkheadMetersAreInTheRegistry() {
+        for (Source source : Source.values()) {
+            for (String outcome : List.of("success", "failure", "rejected")) {
+                assertThat(meters.find(MicrometerIngestionMetrics.UNITS)
+                        .tag("source", source.name()).tag("outcome", outcome).counter())
+                        .as(source + " " + outcome).isNotNull();
+            }
+            assertThat(meters.find(MicrometerIngestionMetrics.RECORDS_INGESTED).tag("source", source.name()).counter())
+                    .as(source.name()).isNotNull();
+            assertThat(meters.find(MicrometerIngestionMetrics.RECORDS_REJECTED).tag("source", source.name()).counter())
+                    .as(source.name()).isNotNull();
+        }
+        for (String name : INSTANCES) {
+            assertThat(meters.find("resilience4j.circuitbreaker.state").tag("name", name).gauges())
+                    .as("breaker state of %s", name).isNotEmpty();
+            assertThat(meters.find("resilience4j.circuitbreaker.calls").tag("name", name).meters())
+                    .as("breaker calls of %s", name).isNotEmpty();
+            assertThat(meters.find("resilience4j.bulkhead.available.concurrent.calls").tag("name", name).gauge())
+                    .as("bulkhead of %s", name).isNotNull();
+        }
+        Set<String> tagKeys = meters.getMeters().stream()
+                .map(Meter::getId)
+                .filter(id -> id.getName().startsWith("txagg.ingestion."))
+                .flatMap(id -> id.getTags().stream())
+                .map(Tag::getKey)
+                .collect(Collectors.toSet());
+        assertThat(tagKeys).as("tags of txagg.ingestion.* meters").containsExactlyInAnyOrder("source", "outcome");
     }
 
     @Test
@@ -172,6 +212,12 @@ class SourceIsolationIT extends SharedDatabaseContext {
     void aFailingSourceOpensOnlyItsOwnBreakerThenRecoversByItselfAndIngestsWhatArrivedExactlyOnce() {
         UUID customer = customers.getFirst();
         MOCK.setFaults("POS", "{\"failNext\":1000}");
+        double posFailures = units(Source.POS, "failure");
+        double posRejections = units(Source.POS, "rejected");
+        double posSuccesses = units(Source.POS, "success");
+        double cardSuccesses = units(Source.CARD, "success");
+        double posIngested = ingested(Source.POS);
+        List<Double> othersFailedOrRejected = othersFailedOrRejected();
 
         // Each failed unit is three failed attempts; the fifth opens the breaker.
         for (int i = 0; i < 2; i++) {
@@ -185,6 +231,11 @@ class SourceIsolationIT extends SharedDatabaseContext {
         assertThat(breakers.circuitBreaker("pos").getMetrics().getNumberOfNotPermittedCalls()).isPositive();
         assertThat(cursor(Source.POS, customer)).as("cursor unchanged").isNull();
         assertThat(rows(Source.POS)).isZero();
+        // The second unit's fifth call opens the breaker, which refuses its last retry: that unit,
+        // like the third, ends rejected.
+        assertThat(List.of(units(Source.POS, "failure"), units(Source.POS, "rejected"), ingested(Source.POS)))
+                .as("POS failures, rejections and records ingested")
+                .containsExactly(posFailures + 1, posRejections + 2, posIngested);
 
         // The other three are served and stored meanwhile; their breakers stay closed.
         for (Source other : List.of(Source.CARD, Source.EFT, Source.CASH_VOUCHER)) {
@@ -194,6 +245,11 @@ class SourceIsolationIT extends SharedDatabaseContext {
         for (String name : List.of("card", "eft", "cash-voucher")) {
             assertThat(breakers.circuitBreaker(name).getState()).as(name).isEqualTo(CircuitBreaker.State.CLOSED);
         }
+        assertThat(units(Source.CARD, "success")).isEqualTo(cardSuccesses + 1);
+        assertThat(othersFailedOrRejected()).as("CARD, EFT and CASH_VOUCHER failures and rejections")
+                .isEqualTo(othersFailedOrRejected);
+        assertThat(meters.get("resilience4j.circuitbreaker.state").tag("name", "pos").tag("state", "open").gauge()
+                .value()).as("the open state, as exported").isEqualTo(1.0);
 
         // Healed: once the open wait passes, half-open then closed with no manual step.
         MOCK.resetFaults("POS");
@@ -205,6 +261,9 @@ class SourceIsolationIT extends SharedDatabaseContext {
         assertThat(recovered.stored()).isEqualTo(SEED_RECORDS + 3);
         assertThat(storedIds(Source.POS, customer)).containsAll(arrived).hasSize(SEED_RECORDS + 3);
         assertThat(unit.run(Source.POS, customer).stored()).as("exactly once").isZero();
+        assertThat(List.of(units(Source.POS, "success"), ingested(Source.POS)))
+                .as("POS successes and records ingested")
+                .containsExactly(posSuccesses + 2, posIngested + SEED_RECORDS + 3);
         assertThat(cursor(Source.POS, customer)).isEqualTo(MOCK.posEnd(customer));
     }
 
@@ -291,6 +350,10 @@ class SourceIsolationIT extends SharedDatabaseContext {
         properties.put("txagg.ingestion.cash-voucher.base-url", MOCK.baseUrl());
         properties.put("txagg.ingestion.pos.base-url", MOCK.baseUrl());
         properties.put("txagg.ingestion.pos.response-timeout", POS_RESPONSE_TIMEOUT.toSeconds() + "s");
+        // The OTLP registry, as in the stack; nothing listens here and no step passes during the test.
+        properties.put("management.otlp.metrics.export.enabled", true);
+        properties.put("management.otlp.metrics.export.url", "http://localhost:9/v1/metrics");
+        properties.put("management.otlp.metrics.export.step", "1h");
         MOCK.setFaults("POS", "{\"hang\":true}");
 
         try (ConfigurableApplicationContext context = new SpringApplicationBuilder(IngestionServiceApplication.class)
@@ -298,6 +361,12 @@ class SourceIsolationIT extends SharedDatabaseContext {
                 .profiles("demo")
                 .run(IngestionDatabase.arguments(properties))) {
             assertThat(context.isRunning()).isTrue();
+            MeterRegistry registry = context.getBean(MeterRegistry.class);
+            Set<MeterRegistry> exporting = registry instanceof CompositeMeterRegistry composite
+                    ? composite.getRegistries()
+                    : Set.of(registry);
+            assertThat(exporting).as("the OTLP registry is active")
+                    .extracting(child -> child.getClass().getSimpleName()).contains("OtlpMeterRegistry");
             await().atMost(PATIENCE).untilAsserted(() -> assertThat(rows(database, "CARD")).isEqualTo(seeded));
             await().atMost(PATIENCE).untilAsserted(() -> assertThat(rows(database, "EFT")).isGreaterThanOrEqualTo(seeded));
             await().atMost(PATIENCE).untilAsserted(() -> assertThat(rows(database, "CASH_VOUCHER")).isGreaterThanOrEqualTo(seeded));
@@ -311,12 +380,35 @@ class SourceIsolationIT extends SharedDatabaseContext {
             assertThat(database.asAdmin("select source_txn_id from ingestion.canonical_transaction where source = 'CARD'"))
                     .containsAll(emitted);
             assertThat(rows(database, "POS")).as("POS is still hung").isZero();
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(
+                            registry.get(MicrometerIngestionMetrics.RECORDS_INGESTED).tag("source", "CARD").counter().count())
+                    .as("CARD records counted as stored").isEqualTo(card + 2.0));
+            assertThat(registry.get(MicrometerIngestionMetrics.UNITS).tag("source", "CARD").tag("outcome", "success")
+                    .counter().count()).isPositive();
 
             MOCK.resetFaults("POS");
             await().atMost(PATIENCE).untilAsserted(() -> assertThat(rows(database, "POS")).isGreaterThanOrEqualTo(seeded));
         } finally {
             MOCK.resetFaults("POS");
         }
+    }
+
+    private double units(Source source, String outcome) {
+        return meters.get(MicrometerIngestionMetrics.UNITS)
+                .tag("source", source.name())
+                .tag("outcome", outcome)
+                .counter()
+                .count();
+    }
+
+    private List<Double> othersFailedOrRejected() {
+        return List.of(Source.CARD, Source.EFT, Source.CASH_VOUCHER).stream()
+                .flatMap(source -> List.of(units(source, "failure"), units(source, "rejected")).stream())
+                .toList();
+    }
+
+    private double ingested(Source source) {
+        return meters.get(MicrometerIngestionMetrics.RECORDS_INGESTED).tag("source", source.name()).counter().count();
     }
 
     private static long rows(IngestionDatabase database, String source) throws Exception {
