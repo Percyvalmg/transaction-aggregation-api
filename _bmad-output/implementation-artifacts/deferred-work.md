@@ -83,3 +83,9 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-3-point-of-sale-transactions-flow.md`
   summary: After a mock-sources restart that loses emitted POS sales, a customer's stored POS cursor is unknown to the source, which answers 400 every round with no reset path.
   evidence: PosSaleStore refuses unknown startingAfter per pos.openapi.yaml; the in-memory mock forgets emitted sales on restart; documented in README known issues; same class as 2.2 cash-voucher id reissue.
+
+## Deferred from: code review of epic-2-context (test group) (2026-11-18)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-1-eft-and-bank-transfer-transactions-flow.md`
+  summary: `IngestionPropertiesTest.yaml()` asserts a hand-copied map labelled "the defaults of `application.yaml`" and never reads the file, so a changed `txagg.ingestion.*` timeout default (e.g. `pos.response-timeout` 5s to 60s) ships untested.
+  evidence: pre-existing from Epic 1 (card); Epic 2 extended it to EFT, cash-voucher and POS. Fix: load `application.yaml` via `YamlPropertySourceLoader` and bind from it.

@@ -26,7 +26,8 @@ import tools.jackson.databind.JsonNode;
  * read model on their own.
  *
  * <p>Needs the stack started with {@code compose.e2e.yaml}: with the mock's generator off, each
- * customer's card, EFT, cash-voucher and POS totals are fixed and the API must reach exactly their sum.
+ * customer's card, EFT, cash-voucher and POS totals change only through the suite's own emits, which
+ * this class reads live from the mock, and the API must reach exactly their sum.
  */
 class WalkthroughIT {
 

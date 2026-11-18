@@ -108,7 +108,7 @@ final class ArchitectureRules {
                         "org.springframework.orm..",
                         "org.hibernate..",
                         "io.github.resilience4j..",
-                        "io.micrometer.core..")
+                        "io.micrometer..")
                 .as("domain and application use no Spring Web, Spring Kafka, JDBC, JPA, Resilience4j or Micrometer")
                 .allowEmptyShould(true);
     }

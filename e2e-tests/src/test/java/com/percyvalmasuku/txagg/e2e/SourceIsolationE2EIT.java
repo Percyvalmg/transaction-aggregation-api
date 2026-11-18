@@ -15,24 +15,29 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import tools.jackson.databind.JsonNode;
 
 /**
  * Isolation and recovery against the running stack: POS is failed through the mock's admin
  * endpoint, new records are emitted for all four sources, and the other three keep reaching
  * {@code GET /transactions} while their {@code success} counters rise and POS's
- * {@code failure}/{@code rejected} counters rise. Once POS is healed, with no other step, its
+ * {@code failure}/{@code rejected} counters rise, while theirs stay flat and their breakers closed. Once POS is healed, with no other step, its
  * breaker closes by itself and the records that accumulated meanwhile appear, each exactly once.
  * Counters are read as an operator reads them, through Grafana.
  *
  * <p>Needs the stack started with {@code compose.e2e.yaml}, which shortens the poll interval, the
- * breaker's open wait and the OTLP export step.
+ * breaker's open wait and the OTLP export step. POS is failed for every customer, so no other e2e
+ * class may run alongside this one.
  */
+@Isolated
 class SourceIsolationE2EIT {
 
     private static final String USER = "demo-courier";
     private static final String FAILED = "POS";
     private static final List<String> HEALTHY = List.of("CARD", "EFT", "CASH_VOUCHER");
+    private static final Map<String, String> HEALTHY_BREAKERS =
+            Map.of("CARD", "card", "EFT", "eft", "CASH_VOUCHER", "cash-voucher");
     private static final int EMITTED = 2;
     private static final Duration DEADLINE = Duration.ofMinutes(2);
     private static final Duration PAUSE = Duration.ofSeconds(2);
@@ -58,6 +63,8 @@ class SourceIsolationE2EIT {
     void aFailingSourceLeavesTheOtherThreeServedAndRecoversItsRecordsExactlyOnceByItself() {
         Map<String, Double> successes = HEALTHY.stream()
                 .collect(Collectors.toMap(source -> source, source -> Prometheus.units(source, "success")));
+        Map<String, Double> healthyFailures = HEALTHY.stream()
+                .collect(Collectors.toMap(source -> source, source -> Prometheus.units(source, "failure|rejected")));
         double posFailed = Prometheus.units(FAILED, "failure|rejected");
 
         HttpResponse<String> failed = Stack.putJson(faults(FAILED), "{\"errorRate\":1}");
@@ -83,6 +90,13 @@ class SourceIsolationE2EIT {
         awaitTrue("POS failure or rejected counter rises", () -> Prometheus.units(FAILED, "failure|rejected") > posFailed);
         awaitTrue("POS breaker is reported open", () -> Prometheus.breakerState("pos", "open") == 1);
         assertThat(emittedListed(FAILED, transactedAt)).as("POS records while POS fails").isZero();
+        // POS's failure does not spill over: the other three neither fail nor open their breakers.
+        for (String source : HEALTHY) {
+            assertThat(Prometheus.units(source, "failure|rejected")).as("%s failure or rejected counter", source)
+                    .isEqualTo(healthyFailures.get(source));
+            assertThat(Prometheus.breakerState(HEALTHY_BREAKERS.get(source), "closed"))
+                    .as("%s breaker is reported closed", source).isEqualTo(1);
+        }
         double posSucceeded = Prometheus.units(FAILED, "success");
 
         // Healed: no other step. The breaker half-opens after its wait, closes, and POS catches up.
