@@ -121,6 +121,8 @@ class ArchitectureTest {
                 .anyMatch(violation("application.ApplicationUsesSpringKafka", "org.springframework.kafka."))
                 .anyMatch(violation("application.ApplicationUsesKafkaClients", "org.apache.kafka."))
                 .anyMatch(violation("application.ApplicationUsesSpringJdbc", "org.springframework.jdbc."))
+                .anyMatch(violation("application.ApplicationUsesMicrometer", "io.micrometer.core."))
+                .anyMatch(violation("application.ApplicationUsesResilience4j", "io.github.resilience4j."))
                 .noneMatch(originatesIn("adapter.out.OutboundUsesJdbc"));
     }
 

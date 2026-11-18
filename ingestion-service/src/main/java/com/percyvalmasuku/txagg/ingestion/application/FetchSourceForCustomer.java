@@ -27,6 +27,10 @@ import org.slf4j.LoggerFactory;
  * extension, in one local transaction. Records that cannot be normalised are skipped and counted.
  * The lease is cleared when the unit ends, whether it succeeded or failed.
  *
+ * <p>Each claimed unit's outcome, and each committed page's stored and skipped records, are
+ * reported to {@link IngestionMetrics}. A unit skipped because another holder has the lease reports
+ * nothing; a claim that throws is a failure.
+ *
  * <p>Log lines carry only {@code source}, {@code customerId}, {@code transactionId} and, for a
  * skipped record, the rejection {@code reason}, which holds no source data (NFR5).
  */
@@ -40,10 +44,16 @@ public class FetchSourceForCustomer {
     private final Map<Source, TransactionSource> sources;
     private final Clock clock;
     private final Duration lease;
+    private final IngestionMetrics metrics;
 
     public FetchSourceForCustomer(
-            IngestionStore store, Collection<TransactionSource> sources, Clock clock, Duration lease) {
+            IngestionStore store,
+            Collection<TransactionSource> sources,
+            Clock clock,
+            Duration lease,
+            IngestionMetrics metrics) {
         this.store = Objects.requireNonNull(store, "store");
+        this.metrics = Objects.requireNonNull(metrics, "metrics");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.lease = Objects.requireNonNull(lease, "lease");
         if (lease.isNegative() || lease.isZero()) {
@@ -72,6 +82,7 @@ public class FetchSourceForCustomer {
         } catch (RuntimeException e) {
             // Nothing was claimed, so there is nothing to release.
             logFailure(source, customerId, e);
+            metrics.unitFailed(source, e);
             return new Counts().outcome(UnitOutcome.Status.FAILED);
         }
         if (claim.isEmpty()) {
@@ -84,6 +95,7 @@ public class FetchSourceForCustomer {
             while (true) {
                 SourcePage page = adapter.fetchPage(customerId, cursor);
                 if (page.isEmpty()) {
+                    metrics.unitSucceeded(source);
                     return counts.outcome(UnitOutcome.Status.SUCCEEDED);
                 }
                 String next = page.nextCursor().orElseThrow();
@@ -97,10 +109,13 @@ public class FetchSourceForCustomer {
                 counts.stored += inserted;
                 counts.duplicates += accepted.size() - inserted;
                 counts.pages++;
+                // Counted only once the page is committed, so a failed page is never counted.
+                metrics.pageCommitted(source, inserted, page.candidates().size() - accepted.size());
                 cursor = Optional.of(next);
             }
         } catch (RuntimeException e) {
             logFailure(source, customerId, e);
+            metrics.unitFailed(source, e);
             return counts.outcome(UnitOutcome.Status.FAILED);
         } finally {
             release(source, customerId, leaseHolder);

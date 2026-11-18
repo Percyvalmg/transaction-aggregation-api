@@ -7,6 +7,7 @@ import com.percyvalmasuku.txagg.ingestion.application.IngestionStore;
 import com.percyvalmasuku.txagg.ingestion.application.UnitOutcome;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.MutableClock;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.PageNumberCardSource;
+import com.percyvalmasuku.txagg.ingestion.application.fakes.RecordingIngestionMetrics;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.Records;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalTransaction;
 import com.percyvalmasuku.txagg.ingestion.domain.Direction;
@@ -14,7 +15,6 @@ import com.percyvalmasuku.txagg.ingestion.domain.Source;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanContext;
-import io.opentelemetry.context.Scope;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -120,7 +120,8 @@ class OutboxStoreIT extends SharedDatabaseContext {
         for (String id : List.of("CARD-0", "CARD-1", "CARD-2")) {
             card.append(customer, Records.candidate(Source.CARD, id, NOW.minus(Duration.ofDays(1))));
         }
-        FetchSourceForCustomer unit = new FetchSourceForCustomer(store, List.of(card), new MutableClock(NOW), LEASE);
+        FetchSourceForCustomer unit = new FetchSourceForCustomer(
+                store, List.of(card), new MutableClock(NOW), LEASE, new RecordingIngestionMetrics());
 
         UnitOutcome outcome;
         try (var _ = FailingInsert.on(DATABASE, "CARD-1")) {

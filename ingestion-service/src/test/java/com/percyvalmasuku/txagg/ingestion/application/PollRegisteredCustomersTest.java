@@ -7,6 +7,7 @@ import com.percyvalmasuku.txagg.ingestion.application.fakes.InMemoryIngestionSto
 import com.percyvalmasuku.txagg.ingestion.application.fakes.MutableClock;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.OpaqueTokenEftSource;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.PageNumberCardSource;
+import com.percyvalmasuku.txagg.ingestion.application.fakes.RecordingIngestionMetrics;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.Records;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalTransaction;
 import com.percyvalmasuku.txagg.ingestion.domain.Source;
@@ -38,7 +39,8 @@ class PollRegisteredCustomersTest {
 
     private PollRegisteredCustomers poll(List<Source> polled, TransactionSource... wired) {
         return new PollRegisteredCustomers(
-                store, new FetchSourceForCustomer(store, List.of(wired), clock, LEASE), polled);
+                store, new FetchSourceForCustomer(
+                        store, List.of(wired), clock, LEASE, new RecordingIngestionMetrics()), polled);
     }
 
     private static void append(FakeSource fake, UUID customer, String prefix, int count) {

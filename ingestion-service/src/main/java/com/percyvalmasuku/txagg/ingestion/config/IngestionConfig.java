@@ -5,6 +5,7 @@ import com.percyvalmasuku.txagg.contracts.events.TransactionIngested;
 import com.percyvalmasuku.txagg.ingestion.adapter.in.scheduler.PollScheduler;
 import com.percyvalmasuku.txagg.ingestion.adapter.in.scheduler.RelayScheduler;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.messaging.KafkaOutboxRelay;
+import com.percyvalmasuku.txagg.ingestion.adapter.out.metrics.MicrometerIngestionMetrics;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.card.CardSourceSettings;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.card.CardTransactionSource;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.cashvoucher.CashVoucherSourceSettings;
@@ -14,11 +15,13 @@ import com.percyvalmasuku.txagg.ingestion.adapter.out.source.eft.EftTransactionS
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.pos.PosSourceSettings;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.pos.PosTransactionSource;
 import com.percyvalmasuku.txagg.ingestion.application.FetchSourceForCustomer;
+import com.percyvalmasuku.txagg.ingestion.application.IngestionMetrics;
 import com.percyvalmasuku.txagg.ingestion.application.IngestionStore;
 import com.percyvalmasuku.txagg.ingestion.application.OutboxRelay;
 import com.percyvalmasuku.txagg.ingestion.application.PollRegisteredCustomers;
 import com.percyvalmasuku.txagg.ingestion.application.TransactionSource;
 import com.percyvalmasuku.txagg.ingestion.domain.Source;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
 import java.time.Clock;
 import java.util.List;
@@ -83,14 +86,24 @@ public class IngestionConfig {
                 new PosSourceSettings(pos.baseUrl(), pos.connectTimeout(), pos.responseTimeout()));
     }
 
+    /**
+     * The per-source ingestion counters, on the service's meter registry (exported over OTLP with
+     * the Resilience4j instance meters the starter binds there).
+     */
+    @Bean
+    MicrometerIngestionMetrics ingestionMetrics(MeterRegistry registry) {
+        return new MicrometerIngestionMetrics(registry);
+    }
+
     @Bean
     FetchSourceForCustomer fetchSourceForCustomer(
             IngestionStore store,
             ObjectProvider<TransactionSource> sources,
             Clock clock,
-            IngestionProperties properties) {
+            IngestionProperties properties,
+            IngestionMetrics metrics) {
         return new FetchSourceForCustomer(
-                store, sources.orderedStream().toList(), clock, properties.cursorLease());
+                store, sources.orderedStream().toList(), clock, properties.cursorLease(), metrics);
     }
 
     /** Polls only the sources that have an adapter: the unit refuses any other. */

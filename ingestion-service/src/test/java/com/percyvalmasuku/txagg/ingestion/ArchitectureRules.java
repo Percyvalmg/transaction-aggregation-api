@@ -88,7 +88,10 @@ final class ArchitectureRules {
                 .allowEmptyShould(true);
     }
 
-    /** No Spring Web, Spring Kafka, JDBC, JPA or Resilience4j in {@code domain} and {@code application}. */
+    /**
+     * No Spring Web, Spring Kafka, JDBC, JPA, Resilience4j or Micrometer meters in {@code domain} and
+     * {@code application}: outcomes are measured through the {@code IngestionMetrics} port.
+     */
     static ArchRule coreIsFreeOfInfrastructureLibraries(String root) {
         return noClasses()
                 .that().resideInAnyPackage(root + ".domain..", root + ".application..")
@@ -104,8 +107,9 @@ final class ArchitectureRules {
                         "org.springframework.data.jpa..",
                         "org.springframework.orm..",
                         "org.hibernate..",
-                        "io.github.resilience4j..")
-                .as("domain and application use no Spring Web, Spring Kafka, JDBC, JPA or Resilience4j")
+                        "io.github.resilience4j..",
+                        "io.micrometer.core..")
+                .as("domain and application use no Spring Web, Spring Kafka, JDBC, JPA, Resilience4j or Micrometer")
                 .allowEmptyShould(true);
     }
 
