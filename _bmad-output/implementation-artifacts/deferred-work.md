@@ -158,6 +158,18 @@
   evidence: Extracting a shared test fixture means editing `TransactionsApiIT`, which Story 5.2 is changing in parallel; do it once 5.2 has merged (5.4's `overridden_at` is nullable, so it does not break either insert).
 
 
+## Deferred from: code review of story 4.1 (2026-11-20)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-1-a-customer-retrieves-their-cash-flow.md`
+  summary: A rolling upgrade leaves an instance on the pre-V5 code writing `read_transaction` without rollups after V5 commits; those rows have no rollup, and a later loss on them fails with `IllegalStateException` and is retried forever, holding the partition (medium).
+  evidence: V5 locks `read_transaction` only during its own copy; single instance and stop-then-start deploys today. Fix with a documented "stop old instances first" or a start-up/scheduled reconciliation using the `RollupReconciliationIT` mismatch query.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-1-a-customer-retrieves-their-cash-flow.md`
+  summary: A rollup that disagrees with the read model (drift, a manual edit) makes every later transition of that transaction fail and retry without limit, with no metric or alert (medium).
+  evidence: `JdbcDailyRollupStore.lose` throws on a missing row and the check refuses a negative amount; `ListenerFailures` retries any non-poison failure. Belongs with the Epic 7 held-partition metric item.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-1-a-customer-retrieves-their-cash-flow.md`
+  summary: `docs/problem-types.md` still lists only `limit` and `cursor` under `invalid-parameter`; it should add a missing, malformed, out-of-years, reversed or longer-than-366-days `from`/`to` and an unknown `granularity` (low).
+  evidence: The doc was owned by Story 6.3 during this parallel run; `ProblemTypesDocTest` checks codes only, so nothing fails.
+
 ## Deferred from: code review of story 5.2 (2026-11-20)
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-2-a-customer-filters-their-transactions.md`

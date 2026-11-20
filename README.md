@@ -162,6 +162,35 @@ A refused filter is a `400` `invalid-parameter` problem whose `parameter` member
 `nextCursor` holds a fingerprint of the filters it was listed under: send it with the same filters
 (the page size may change), or it is refused naming `cursor`.
 
+## Aggregates
+
+Aggregates are computed from daily rollups that `query-api` keeps in the same database transaction
+as each transaction it stores or categorises, so they agree with `GET /transactions`. A day is the
+business date stored with each transaction when it arrives, its date in `TXAGG_BUSINESS_ZONE`
+(`Africa/Johannesburg` by default; changing it later does not re-date stored transactions): a
+transaction at 01:00 Johannesburg time counts toward that Johannesburg date, not the UTC date before
+it, and one arriving late for a past day is in that day's totals on the next read.
+
+Every aggregate endpoint takes `from` and `to`, ISO business dates, both inclusive, `from` not
+after `to` and at most 366 days counted inclusively; anything else is `400 invalid-parameter`. The
+response is a list of currency blocks, each with its own totals; amounts of different currencies
+are never converted or added together, and every amount is a decimal string.
+
+Cash flow lists, for each period, `inflow` (credits), `outflow` (debits) and `net` (inflow minus
+outflow, negative when more went out). Every transaction counts, whatever its status or category,
+including those awaiting categorisation and transfers. `granularity` is `day`, `week` (ISO week,
+Monday to Sunday) or `month` (calendar month); every period of the range is listed, those without
+transactions at zero, and a first or last period cut by the range carries its actual start and end.
+With `TOKEN` from step 2 of [Run it](#run-it):
+
+```sh
+curl -s "http://localhost:8080/aggregates/cash-flow?from=2026-11-01&to=2026-11-30&granularity=week" \
+  -H "Authorization: Bearer $TOKEN"
+# {"from":"2026-11-01","to":"2026-11-30","granularity":"week","currencies":[{"currency":"ZAR",
+#  "inflow":"…","outflow":"…","net":"…","periods":[{"start":"2026-11-01","end":"2026-11-01",…},
+#  {"start":"2026-11-02","end":"2026-11-08",…},…,{"start":"2026-11-30","end":"2026-11-30",…}]}]}
+```
+
 ## Host ports
 
 Each port is published on `127.0.0.1` only and can be changed in `.env`.

@@ -58,11 +58,12 @@ class ReadModelMigrationIT {
     }
 
     @Test
-    void createsOnlyTheReadModelAndTheTaxonomyBesideTheFlywayHistory() throws Exception {
+    void createsOnlyTheReadModelTheTaxonomyAndTheDailyRollupsBesideTheFlywayHistory() throws Exception {
         List<String> tables = DATABASE.asAdmin(
                 "select table_name from information_schema.tables where table_schema = 'query' order by 1");
 
-        assertThat(tables).containsExactly("category", "category_group", "flyway_schema_history", "read_transaction");
+        assertThat(tables).containsExactly(
+                "category", "category_group", "daily_rollup", "flyway_schema_history", "read_transaction");
         assertThat(DATABASE.asAdmin("select distinct tableowner from pg_tables where schemaname = 'query'"))
                 .containsExactly("query");
     }
@@ -127,11 +128,11 @@ class ReadModelMigrationIT {
     }
 
     @Test
-    void migrationsAreTheReadModelTheListIndexTheTaxonomyTheFilterIndexesAndItsReference() throws Exception {
+    void migrationsAreTheReadModelTheListIndexTheTaxonomyTheRollupsTheFilterIndexesAndItsReference() throws Exception {
         assertThat(DATABASE.asAdmin("select coalesce(version, 'R') || ' ' || description"
                         + " from query.flyway_schema_history where success order by installed_rank"))
                 .containsExactly("1 read model", "2 transaction list index", "3 taxonomy", "4 categorised read model",
-                        "7 transaction filter indexes", "R taxonomy");
+                        "5 daily rollup", "7 transaction filter indexes", "R taxonomy");
     }
 
     @Test

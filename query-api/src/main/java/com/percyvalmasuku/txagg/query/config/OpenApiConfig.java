@@ -33,7 +33,8 @@ public class OpenApiConfig {
     static final String BEARER = "bearer";
     static final String PROBLEM = "Problem";
     private static final Set<String> RESPONSE_SCHEMAS = Set.of("TransactionPage", "TransactionView", "CategoryView",
-            "TaxonomyView", "TaxonomyGroupView", "TaxonomyCategoryView");
+            "TaxonomyView", "TaxonomyGroupView", "TaxonomyCategoryView",
+            "CashFlowView", "CurrencyCashFlowView", "PeriodCashFlowView");
     private static final String PROBLEM_REF = "#/components/schemas/" + PROBLEM;
 
     /** The refusals every operation can answer, besides its own success. */
