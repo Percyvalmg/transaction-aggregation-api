@@ -55,9 +55,9 @@ development_status:
   epic-2-retrospective: optional
 
   epic-3: in-progress
-  3-1-a-customer-can-read-the-taxonomy: in-progress
-  3-2-rules-decide-a-category-for-any-transaction: backlog
-  3-3-every-ingested-transaction-gets-a-categorised-event: backlog
+  3-1-a-customer-can-read-the-taxonomy: done
+  3-2-rules-decide-a-category-for-any-transaction: done
+  3-3-every-ingested-transaction-gets-a-categorised-event: in-progress
   3-4-a-customer-sees-categories-on-their-transactions: backlog
   3-5-a-categoriser-outage-delays-categories-not-visibility: backlog
   epic-3-retrospective: optional
@@ -77,7 +77,7 @@ development_status:
   epic-5-retrospective: optional
 
   epic-6: in-progress
-  6-1-a-customer-requests-a-sync-and-follows-it: in-progress
+  6-1-a-customer-requests-a-sync-and-follows-it: done
   6-2-one-sync-at-a-time-with-a-cooldown: backlog
   6-3-sync-is-proven-end-to-end-with-one-token-for-two-services: backlog
   epic-6-retrospective: optional
