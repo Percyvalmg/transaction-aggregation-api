@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -87,10 +88,14 @@ class ReadTransactionTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("rulesetVersion");
         assertThatThrownBy(() -> pending.categorised(null, 1)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ReadTransaction(pending.transactionId(), pending.customerId(), pending.source(),
-                        pending.sourceTxnId(), pending.amount(), pending.currency(), pending.direction(),
-                        pending.transactedAt(), pending.businessDate(), pending.description(), pending.mcc(),
-                        pending.maskedCardRef(), "UTILITIES", CategorisationStatus.CATEGORISED, null))
+        UUID id = pending.transactionId();
+        UUID customer = pending.customerId();
+        BigDecimal amount = pending.amount();
+        Instant at = pending.transactedAt();
+        LocalDate date = pending.businessDate();
+        assertThatThrownBy(() -> new ReadTransaction(id, customer, ReadTransaction.Source.CARD, "C-1", amount, "ZAR",
+                        ReadTransaction.Direction.DEBIT, at, date, "x", null, null, "UTILITIES",
+                        CategorisationStatus.CATEGORISED, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("rulesetVersion");
     }

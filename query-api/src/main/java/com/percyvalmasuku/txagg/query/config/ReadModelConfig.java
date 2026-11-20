@@ -15,7 +15,6 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -120,8 +119,8 @@ public class ReadModelConfig {
 
     @Bean
     CommonErrorHandler readModelErrorHandler(
-            @Qualifier("deadLetterBytesTemplate") KafkaTemplate<Object, byte[]> deadLetterBytesTemplate,
-            @Qualifier("deadLetterEventTemplate") KafkaTemplate<Object, Object> deadLetterEventTemplate) {
+            KafkaTemplate<Object, byte[]> deadLetterBytesTemplate,
+            KafkaTemplate<Object, Object> deadLetterEventTemplate) {
         // A record with no value matches no class: the first template, whose serializer passes null on.
         Map<Class<?>, KafkaOperations<?, ?>> templates = new LinkedHashMap<>();
         templates.put(byte[].class, deadLetterBytesTemplate);

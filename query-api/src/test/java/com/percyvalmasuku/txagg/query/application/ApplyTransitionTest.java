@@ -156,7 +156,7 @@ class ApplyTransitionTest {
                 .isEqualTo(ApplyTransition.Outcome.INSERTED);
         assertThat(applyTransition.apply(Transition.ingested(ingested))).isEqualTo(ApplyTransition.Outcome.UNCHANGED);
 
-        assertThat(store.rows.get(ingested.transactionId())).isEqualTo(categorised);
+        assertThat(store.rows).containsEntry(ingested.transactionId(), categorised);
         assertThat(store.calls).containsExactly("lock", "insert", "lock");
     }
 
@@ -183,15 +183,15 @@ class ApplyTransitionTest {
 
         assertThat(applyTransition.apply(Transition.categorised(ingested.categorised("INSURANCE", 2))))
                 .isEqualTo(ApplyTransition.Outcome.UNCHANGED);
-        assertThat(store.rows.get(id)).isEqualTo(ingested.categorised("UTILITIES", 3));
+        assertThat(store.rows).containsEntry(id, ingested.categorised("UTILITIES", 3));
 
         assertThat(applyTransition.apply(Transition.categorised(ingested.categorised("INSURANCE", 3))))
                 .isEqualTo(ApplyTransition.Outcome.UPDATED);
-        assertThat(store.rows.get(id)).isEqualTo(ingested.categorised("INSURANCE", 3));
+        assertThat(store.rows).containsEntry(id, ingested.categorised("INSURANCE", 3));
 
         assertThat(applyTransition.apply(Transition.categorised(ingested.categorised("UTILITIES", 4))))
                 .isEqualTo(ApplyTransition.Outcome.UPDATED);
-        assertThat(store.rows.get(id)).isEqualTo(ingested.categorised("UTILITIES", 4));
+        assertThat(store.rows).containsEntry(id, ingested.categorised("UTILITIES", 4));
     }
 
     @Test
@@ -226,8 +226,8 @@ class ApplyTransitionTest {
         ReadTransaction pending = pending(UUID.randomUUID(), "1");
 
         assertThatThrownBy(() -> Transition.categorised(pending)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> Transition.categorised(overridden(pending, "UTILITIES", 1)))
-                .isInstanceOf(IllegalArgumentException.class);
+        ReadTransaction overridden = overridden(pending, "UTILITIES", 1);
+        assertThatThrownBy(() -> Transition.categorised(overridden)).isInstanceOf(IllegalArgumentException.class);
     }
 
     private static Transition transition(

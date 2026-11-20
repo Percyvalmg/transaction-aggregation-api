@@ -55,7 +55,7 @@ public record ReadTransaction(
     private static final Pattern MCC_DIGITS = Pattern.compile("\\d{4}");
     private static final Pattern MASKED_CARD_REF = Pattern.compile("\\*{4}\\d{4}");
     /** The taxonomy's code format (AD-8), as {@code category_code_ck} of the taxonomy table. */
-    private static final Pattern CATEGORY_CODE = Pattern.compile("[A-Z][A-Z0-9]*(_[A-Z0-9]+)*");
+    private static final Pattern CATEGORY_CODE = Pattern.compile("[A-Z][A-Z0-9]*+(?:_[A-Z0-9]++)*+");
 
     /** The source system, as in the {@code CanonicalTransaction} contract. */
     public enum Source { CARD, EFT, CASH_VOUCHER, POS }
