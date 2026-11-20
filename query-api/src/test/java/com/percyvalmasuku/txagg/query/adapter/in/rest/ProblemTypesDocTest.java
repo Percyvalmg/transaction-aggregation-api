@@ -25,14 +25,14 @@ class ProblemTypesDocTest {
     private static final Pattern SPELT_TYPE = Pattern.compile("urn:txagg:problem:[a-z]");
     /** Code, status and the "Served by" column, which names the services that answer with the code. */
     private static final Pattern ROW =
-            Pattern.compile("^\\|\\s*`([a-z-]+)`\\s*\\|\\s*(\\d{3})\\s*\\|([^|]*)\\|.*\\|\\s*$");
+            Pattern.compile("^\\|\\s*`([a-z-]+)`\\s*\\|\\s*(\\d{3})\\s*\\|([^|]*)\\|");
 
     @Test
     void docListsEveryCodeOnceWithItsStatusAndNoOther() throws IOException {
         List<String[]> rows = Files.readAllLines(repository().resolve("docs/problem-types.md")).stream()
                 .map(ROW::matcher)
-                .filter(Matcher::matches)
-                .filter(row -> List.of(row.group(3).strip().split("\\s*,\\s*")).contains("query-api"))
+                .filter(Matcher::lookingAt)
+                .filter(row -> Arrays.stream(row.group(3).split(",")).map(String::strip).toList().contains("query-api"))
                 .map(row -> new String[] {row.group(1), row.group(2)})
                 .toList();
 

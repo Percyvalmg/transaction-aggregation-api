@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -24,9 +25,9 @@ class ProblemTypesDocTest {
 
     private static final String SERVICE = "ingestion-service";
     private static final Set<String> SERVICES = Set.of("query-api", SERVICE);
-    /** {@code | `code` | status | served by | meaning |}. */
+    /** The start of {@code | `code` | status | served by | meaning |}. */
     private static final Pattern ROW =
-            Pattern.compile("^\\|\\s*`(?<code>[a-z-]+)`\\s*\\|\\s*(?<status>\\d{3})\\s*\\|(?<by>[^|]*)\\|.*\\|\\s*$");
+            Pattern.compile("^\\|\\s*`(?<code>[a-z-]+)`\\s*\\|\\s*(?<status>\\d{3})\\s*\\|(?<by>[^|]*)\\|");
 
     @Test
     void theRowsNamingThisServiceAreItsCodesWithTheirStatuses() throws IOException {
@@ -34,7 +35,7 @@ class ProblemTypesDocTest {
         List<String> codes = new ArrayList<>();
         for (Matcher row : rows()) {
             codes.add(row.group("code"));
-            List<String> servedBy = List.of(row.group("by").strip().split("\\s*,\\s*"));
+            List<String> servedBy = Arrays.stream(row.group("by").split(",")).map(String::strip).toList();
             assertThat(SERVICES).as("services serving %s", row.group("code")).containsAll(servedBy);
             if (servedBy.contains(SERVICE)) {
                 documented.put(row.group("code"), Integer.valueOf(row.group("status")));
@@ -59,7 +60,7 @@ class ProblemTypesDocTest {
         }
         return Files.readAllLines(root.resolve("docs/problem-types.md")).stream()
                 .map(ROW::matcher)
-                .filter(Matcher::matches)
+                .filter(Matcher::lookingAt)
                 .toList();
     }
 }
