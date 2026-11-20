@@ -5,7 +5,6 @@ import com.percyvalmasuku.txagg.query.adapter.out.persistence.TransactionRow;
 import com.percyvalmasuku.txagg.query.domain.CategorisationStatus;
 import com.percyvalmasuku.txagg.query.domain.ReadTransaction;
 import io.swagger.v3.oas.annotations.media.Schema;
-import java.math.BigDecimal;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.UUID;
@@ -40,8 +39,6 @@ public record TransactionView(
                         + " Null while PENDING.")
                 CategoryView group) {
 
-    private static final int MIN_DECIMALS = 2;
-
     /** The view of {@code listed}, its time at the offset of {@code businessZone}. */
     public static TransactionView of(TransactionRow listed, ZoneId businessZone) {
         ReadTransaction row = listed.transaction();
@@ -49,7 +46,7 @@ public record TransactionView(
         return new TransactionView(
                 row.transactionId(),
                 row.source(),
-                amount(row.amount()),
+                DecimalStrings.of(row.amount()),
                 row.currency(),
                 row.direction(),
                 DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(row.transactedAt().atZone(businessZone).toOffsetDateTime()),
@@ -60,12 +57,4 @@ public record TransactionView(
                 categorised ? new CategoryView(listed.groupCode(), listed.groupName()) : null);
     }
 
-    /** Trailing zeros stripped, but never fewer than two decimals; never in exponent notation. */
-    static String amount(BigDecimal amount) {
-        BigDecimal stripped = amount.stripTrailingZeros();
-        if (stripped.scale() < MIN_DECIMALS) {
-            stripped = stripped.setScale(MIN_DECIMALS);
-        }
-        return stripped.toPlainString();
-    }
 }

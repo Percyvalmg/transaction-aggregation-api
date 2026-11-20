@@ -43,6 +43,11 @@ final class ApiContext implements AutoCloseable {
         return new ApiContext(properties);
     }
 
+    /** A bean of the running service, such as the use case that writes the read model. */
+    <T> T bean(Class<T> type) {
+        return context.getBean(type);
+    }
+
     URI uri(String pathAndQuery) {
         return URI.create("http://localhost:" + port + pathAndQuery);
     }

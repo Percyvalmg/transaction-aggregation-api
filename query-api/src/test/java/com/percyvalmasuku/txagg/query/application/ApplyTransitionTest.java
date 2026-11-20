@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.percyvalmasuku.txagg.query.domain.CategorisationStatus;
 import com.percyvalmasuku.txagg.query.domain.ReadTransaction;
+import com.percyvalmasuku.txagg.query.domain.RollupChange;
+import com.percyvalmasuku.txagg.query.domain.RollupKey;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -24,13 +26,21 @@ class ApplyTransitionTest {
 
     private final InMemoryStore store = new InMemoryStore();
     private final CountingTransactions transactions = new CountingTransactions();
-    private final ApplyTransition applyTransition = new ApplyTransition(store, transactions);
+    private final InMemoryRollups rollups = new InMemoryRollups();
+    private final ApplyTransition applyTransition = new ApplyTransition(store, rollups, transactions);
 
     private static ReadTransaction pending(UUID id, String amount) {
         return ReadTransaction.pending(
                 id, UUID.randomUUID(), ReadTransaction.Source.CARD, "C-" + id, new BigDecimal(amount), "ZAR",
                 ReadTransaction.Direction.DEBIT, Instant.parse("2026-11-16T23:30:00Z"), "Synthetic purchase",
                 "5411", "****1234", JOHANNESBURG);
+    }
+
+    /** A row already in the read model, with its amount in the rollups as {@link ApplyTransition} would have put it. */
+    private void seed(ReadTransaction row) {
+        ReadTransaction previous = store.rows.put(row.transactionId(), row);
+        rollups.add(RollupChange.between(Optional.ofNullable(previous), Optional.of(row)));
+        rollups.changes.clear();
     }
 
     @Test
@@ -56,7 +66,7 @@ class ApplyTransitionTest {
                 ReadTransaction.Direction.DEBIT, Instant.parse("2026-11-16T23:30:00Z"),
                 java.time.LocalDate.parse("2026-11-17"), "Synthetic purchase", null, null, "GROCERIES",
                 CategorisationStatus.CATEGORISED, 3);
-        store.rows.put(id, stored);
+        seed(stored);
 
         // A redelivery, even one carrying different values, leaves the row as it is.
         assertThat(applyTransition.apply(Transition.ingested(pending(id, "99.00"))))
@@ -69,7 +79,7 @@ class ApplyTransitionTest {
     @Test
     void transitionThatChangesTheRowUpdatesIt() {
         ReadTransaction stored = pending(UUID.randomUUID(), "12.34");
-        store.rows.put(stored.transactionId(), stored);
+        seed(stored);
         ReadTransaction categorised = new ReadTransaction(
                 stored.transactionId(), stored.customerId(), stored.source(), stored.sourceTxnId(), stored.amount(),
                 stored.currency(), stored.direction(), stored.transactedAt(), stored.businessDate(),
@@ -98,7 +108,7 @@ class ApplyTransitionTest {
     @Test
     void transitionMayNeitherRemoveARowNorChangeItsId() {
         ReadTransaction stored = pending(UUID.randomUUID(), "12.34");
-        store.rows.put(stored.transactionId(), stored);
+        seed(stored);
         UUID id = stored.transactionId();
 
         Transition removal = transition(id, before -> Optional.empty());
@@ -134,7 +144,7 @@ class ApplyTransitionTest {
     @Test
     void categorisedEventGivesAPendingRowItsCategoryStatusAndRuleset() {
         ReadTransaction stored = pending(UUID.randomUUID(), "12.34");
-        store.rows.put(stored.transactionId(), stored);
+        seed(stored);
 
         assertThat(applyTransition.apply(Transition.categorised(stored.categorised("UTILITIES", 1))))
                 .isEqualTo(ApplyTransition.Outcome.UPDATED);
@@ -165,7 +175,8 @@ class ApplyTransitionTest {
         ReadTransaction ingested = pending(UUID.randomUUID(), "12.34");
         ReadTransaction categorised = ingested.categorised("RENT_AND_PREMISES", 3);
         InMemoryStore other = new InMemoryStore();
-        ApplyTransition reversed = new ApplyTransition(other, transactions);
+        InMemoryRollups otherRollups = new InMemoryRollups();
+        ApplyTransition reversed = new ApplyTransition(other, otherRollups, transactions);
 
         applyTransition.apply(Transition.ingested(ingested));
         applyTransition.apply(Transition.categorised(categorised));
@@ -173,13 +184,15 @@ class ApplyTransitionTest {
         reversed.apply(Transition.ingested(ingested));
 
         assertThat(store.rows).isEqualTo(other.rows).containsEntry(ingested.transactionId(), categorised);
+        assertThat(rollups.totals).isEqualTo(otherRollups.totals).isEqualTo(Map.of(
+                RollupKey.of(categorised), new BigDecimal("12.3400")));
     }
 
     @Test
     void aLowerRulesetVersionChangesNothingAndAnEqualOrHigherOneIsApplied() {
         ReadTransaction ingested = pending(UUID.randomUUID(), "12.34");
         UUID id = ingested.transactionId();
-        store.rows.put(id, ingested.categorised("UTILITIES", 3));
+        seed(ingested.categorised("UTILITIES", 3));
 
         assertThat(applyTransition.apply(Transition.categorised(ingested.categorised("INSURANCE", 2))))
                 .isEqualTo(ApplyTransition.Outcome.UNCHANGED);
@@ -212,7 +225,7 @@ class ApplyTransitionTest {
         // Overridden after categorisation under version 2, and while still pending (no version).
         for (Integer storedVersion : new Integer[] {2, null}) {
             ReadTransaction stored = overridden(ingested, "PROFESSIONAL_SERVICES", storedVersion);
-            store.rows.put(ingested.transactionId(), stored);
+            seed(stored);
             for (int version : new int[] {1, 2, 3}) {
                 assertThat(applyTransition.apply(Transition.categorised(ingested.categorised("UTILITIES", version))))
                         .isEqualTo(ApplyTransition.Outcome.UNCHANGED);
@@ -228,6 +241,67 @@ class ApplyTransitionTest {
         assertThatThrownBy(() -> Transition.categorised(pending)).isInstanceOf(IllegalArgumentException.class);
         ReadTransaction overridden = overridden(pending, "UTILITIES", 1);
         assertThatThrownBy(() -> Transition.categorised(overridden)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    // --- Rollups (AD-9) --------------------------------------------------------------------------
+
+    @Test
+    void anInsertedPendingTransactionAddsItsAmountUnderThePendingMarker() {
+        ReadTransaction arrived = pending(UUID.randomUUID(), "12.34");
+
+        applyTransition.apply(Transition.ingested(arrived));
+
+        RollupKey key = RollupKey.of(arrived);
+        assertThat(key.category()).isEqualTo(RollupKey.PENDING);
+        assertThat(key.businessDate()).as("the stored business date").isEqualTo(arrived.businessDate());
+        assertThat(rollups.totals).isEqualTo(Map.of(key, new BigDecimal("12.3400")));
+        assertThat(rollups.changes).hasSize(1);
+    }
+
+    @Test
+    void categorisingMovesTheAmountFromThePendingMarkerToTheCategoryAndRecategorisingMovesItOn() {
+        ReadTransaction ingested = pending(UUID.randomUUID(), "12.34");
+        applyTransition.apply(Transition.ingested(ingested));
+
+        applyTransition.apply(Transition.categorised(ingested.categorised("UTILITIES", 1)));
+        assertThat(rollups.totals).isEqualTo(Map.of(
+                RollupKey.of(ingested.categorised("UTILITIES", 1)), new BigDecimal("12.3400")));
+
+        applyTransition.apply(Transition.categorised(ingested.categorised("INSURANCE", 2)));
+        assertThat(rollups.totals).isEqualTo(Map.of(
+                RollupKey.of(ingested.categorised("INSURANCE", 2)), new BigDecimal("12.3400")));
+        assertThat(rollups.changes).hasSize(3);
+    }
+
+    @Test
+    void aNewRulesetVersionWithTheSameCategoryUpdatesTheRowButWritesNoRollup() {
+        ReadTransaction ingested = pending(UUID.randomUUID(), "12.34");
+        applyTransition.apply(Transition.categorised(ingested.categorised("UTILITIES", 1)));
+        rollups.changes.clear();
+
+        assertThat(applyTransition.apply(Transition.categorised(ingested.categorised("UTILITIES", 2))))
+                .isEqualTo(ApplyTransition.Outcome.UPDATED);
+
+        assertThat(rollups.changes).isEmpty();
+    }
+
+    @Test
+    void anUnchangedTransitionOrALostInsertWritesNoRollup() {
+        ReadTransaction ingested = pending(UUID.randomUUID(), "12.34");
+        applyTransition.apply(Transition.categorised(ingested.categorised("UTILITIES", 3)));
+        rollups.changes.clear();
+
+        applyTransition.apply(Transition.ingested(ingested));
+        applyTransition.apply(Transition.categorised(ingested.categorised("UTILITIES", 3)));
+        applyTransition.apply(Transition.categorised(ingested.categorised("INSURANCE", 2)));
+        assertThat(rollups.changes).as("redeliveries and a lower version").isEmpty();
+        seed(overridden(ingested, "PROFESSIONAL_SERVICES", 3));
+        applyTransition.apply(Transition.categorised(ingested.categorised("INSURANCE", 4)));
+        ReadTransaction other = pending(UUID.randomUUID(), "1");
+        store.concurrentInsert = other;
+        applyTransition.apply(Transition.ingested(other));
+
+        assertThat(rollups.changes).isEmpty();
     }
 
     private static Transition transition(
@@ -274,6 +348,29 @@ class ApplyTransitionTest {
             if (rows.replace(row.transactionId(), row) == null) {
                 throw new IllegalStateException("no row");
             }
+        }
+    }
+
+    /** The rollups in memory: the running total per key, zeros removed, and each change received. */
+    private static final class InMemoryRollups implements DailyRollupStore {
+
+        final Map<RollupKey, BigDecimal> totals = new HashMap<>();
+        final List<RollupChange> changes = new ArrayList<>();
+
+        @Override
+        public void add(RollupChange change) {
+            changes.add(change);
+            change.deltas().forEach((key, delta) -> {
+                BigDecimal total = totals.getOrDefault(key, BigDecimal.ZERO).add(delta);
+                if (total.signum() < 0) {
+                    throw new IllegalStateException("negative rollup");
+                }
+                if (total.signum() == 0) {
+                    totals.remove(key);
+                } else {
+                    totals.put(key, total);
+                }
+            });
         }
     }
 

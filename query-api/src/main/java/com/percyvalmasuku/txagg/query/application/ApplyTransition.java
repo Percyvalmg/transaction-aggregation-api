@@ -1,14 +1,16 @@
 package com.percyvalmasuku.txagg.query.application;
 
 import com.percyvalmasuku.txagg.query.domain.ReadTransaction;
+import com.percyvalmasuku.txagg.query.domain.RollupChange;
 import java.util.Objects;
 import java.util.Optional;
 import org.springframework.transaction.support.TransactionOperations;
 
 /**
- * The only writer of the read model (AD-9). In one database transaction it locks the row, applies
- * the transition from the state before to the state after, and writes only when they differ.
- * Later epics extend this one place (rollups) rather than adding a second writer.
+ * The only writer of the read model and of the daily rollups (AD-9). In one database transaction it
+ * locks the row, applies the transition from the state before to the state after, and, only when
+ * they differ, writes the row and the rollup change between them. Every transition (ingested,
+ * categorised, and the override to come) goes through here, so the rollups follow the read model.
  */
 public class ApplyTransition {
 
@@ -19,10 +21,12 @@ public class ApplyTransition {
     private static final int ATTEMPTS = 2;
 
     private final ReadModelStore store;
+    private final DailyRollupStore rollups;
     private final TransactionOperations transaction;
 
-    public ApplyTransition(ReadModelStore store, TransactionOperations transaction) {
+    public ApplyTransition(ReadModelStore store, DailyRollupStore rollups, TransactionOperations transaction) {
         this.store = Objects.requireNonNull(store, "store");
+        this.rollups = Objects.requireNonNull(rollups, "rollups");
         this.transaction = Objects.requireNonNull(transaction, "transaction");
     }
 
@@ -51,14 +55,24 @@ public class ApplyTransition {
             }
             if (before.isPresent()) {
                 store.update(row);
+                addToRollups(before, after);
                 return Outcome.UPDATED;
             }
             if (store.insert(row)) {
+                addToRollups(before, after);
                 return Outcome.INSERTED;
             }
             // Inserted meanwhile by another transaction, now committed: lock that row and start over.
         }
         throw new IllegalStateException("could not apply the transition of " + transition.transactionId()
                 + " after " + ATTEMPTS + " attempts");
+    }
+
+    /** A row change that moves no amount (a new rule-set version, same category) writes no rollup. */
+    private void addToRollups(Optional<ReadTransaction> before, Optional<ReadTransaction> after) {
+        RollupChange change = RollupChange.between(before, after);
+        if (!change.isEmpty()) {
+            rollups.add(change);
+        }
     }
 }
