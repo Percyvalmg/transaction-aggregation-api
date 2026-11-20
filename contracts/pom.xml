@@ -13,7 +13,7 @@
   <artifactId>contracts</artifactId>
   <packaging>jar</packaging>
   <name>contracts</name>
-  <description>The only module services share: Avro schemas, topic names, Kafka client properties, taxonomy, source API descriptions and the demo customer fixture. Its only Java is the Avro classes generated from the event schemas and the topic-name constants; it depends on Avro and the Apicurio serde so every service gets identical classes and serialisers.</description>
+  <description>The only module services share: Avro schemas, topic names, Kafka client properties, the category taxonomy (taxonomy/category-taxonomy.json, parsed by each service itself), source API descriptions and the demo customer fixture. Its only Java is the Avro classes generated from the event schemas and the topic-name constants; it depends on Avro and the Apicurio serde so every service gets identical classes and serialisers.</description>
 
   <dependencies>
     <dependency>

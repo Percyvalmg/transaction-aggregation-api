@@ -1,0 +1,67 @@
+{
+  "description": "The fixed category taxonomy (AD-8, ADR 0009). This file is its only definition: categoriser-service and query-api each copy it into their own tables by migration, and each has a test that fails when its tables differ from it. Codes are upper snake case, stable, never renamed, reused or removed. Groups and categories are listed in display order. Only TRANSFERS is excluded from spend; UNCATEGORISED (no rule matched) is the only category of its group.",
+  "groups": [
+    {
+      "code": "INCOME",
+      "name": "Income",
+      "categories": [
+        { "code": "SALES_REVENUE", "name": "Sales revenue", "excludedFromSpend": false },
+        { "code": "OTHER_INCOME", "name": "Other income", "excludedFromSpend": false }
+      ]
+    },
+    {
+      "code": "COST_OF_SALES",
+      "name": "Cost of sales",
+      "categories": [
+        { "code": "STOCK_AND_SUPPLIES", "name": "Stock & supplies", "excludedFromSpend": false }
+      ]
+    },
+    {
+      "code": "OPERATING",
+      "name": "Operating",
+      "categories": [
+        { "code": "PAYROLL_AND_WAGES", "name": "Payroll & wages", "excludedFromSpend": false },
+        { "code": "RENT_AND_PREMISES", "name": "Rent & premises", "excludedFromSpend": false },
+        { "code": "UTILITIES", "name": "Utilities", "excludedFromSpend": false },
+        { "code": "TELECOMS_AND_INTERNET", "name": "Telecoms & internet", "excludedFromSpend": false },
+        { "code": "FUEL_AND_TRANSPORT", "name": "Fuel & transport", "excludedFromSpend": false },
+        { "code": "VEHICLE_AND_EQUIPMENT", "name": "Vehicle & equipment", "excludedFromSpend": false },
+        { "code": "SOFTWARE_AND_SUBSCRIPTIONS", "name": "Software & subscriptions", "excludedFromSpend": false },
+        { "code": "MARKETING_AND_ADVERTISING", "name": "Marketing & advertising", "excludedFromSpend": false },
+        { "code": "PROFESSIONAL_SERVICES", "name": "Professional services", "excludedFromSpend": false },
+        { "code": "INSURANCE", "name": "Insurance", "excludedFromSpend": false },
+        { "code": "TRAVEL_AND_ENTERTAINMENT", "name": "Travel & entertainment", "excludedFromSpend": false }
+      ]
+    },
+    {
+      "code": "FINANCIAL",
+      "name": "Financial",
+      "categories": [
+        { "code": "BANK_FEES_AND_INTEREST", "name": "Bank fees & interest", "excludedFromSpend": false },
+        { "code": "LOAN_REPAYMENTS", "name": "Loan repayments", "excludedFromSpend": false }
+      ]
+    },
+    {
+      "code": "STATUTORY",
+      "name": "Statutory",
+      "categories": [
+        { "code": "TAX_AND_LEVIES", "name": "Tax & levies", "excludedFromSpend": false }
+      ]
+    },
+    {
+      "code": "MOVEMENTS",
+      "name": "Movements",
+      "categories": [
+        { "code": "TRANSFERS", "name": "Transfers", "excludedFromSpend": true },
+        { "code": "CASH_WITHDRAWALS_AND_DEPOSITS", "name": "Cash withdrawals & deposits", "excludedFromSpend": false }
+      ]
+    },
+    {
+      "code": "UNCATEGORISED",
+      "name": "Uncategorised",
+      "categories": [
+        { "code": "UNCATEGORISED", "name": "Uncategorised", "excludedFromSpend": false }
+      ]
+    }
+  ]
+}

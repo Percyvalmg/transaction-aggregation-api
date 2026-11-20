@@ -50,6 +50,13 @@ port **8080**.
    again for a new one. `demo-salon` and `demo-courier` are the other demo users, each seeing only
    their own transactions.
 
+4. Read the category taxonomy, the same for every customer: each group with its code and name, and
+   its categories with code, name and `excludedFromSpend` (true only for `TRANSFERS`):
+
+   ```sh
+   curl -i http://localhost:8080/categories -H "Authorization: Bearer $TOKEN"
+   ```
+
 `.env.example` holds throwaway, local-only values. Compose stops with a message naming the variable
 if a password is missing.
 
