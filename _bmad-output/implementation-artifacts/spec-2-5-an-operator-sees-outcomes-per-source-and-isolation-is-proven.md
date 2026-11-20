@@ -84,6 +84,30 @@ context:
 - Given ArchUnit, then `domain`/`application` import no Micrometer or Resilience4j and it stays green.
 - Given `./mvnw verify` and the e2e suite, then all existing tests stay green.
 
+### Review Findings
+
+Epic 2 code review (2026-11-18), production-code chunk `0d98f0e..cf9745d`; unit/integration tests and `_bmad-output` left for follow-up runs.
+
+- [x] [Review][Decision] Scheduler observation `source` tag vs the "no tag beyond `source`, `outcome`, R4j" rule — resolved: keep. `PollScheduler` tags `tasks.scheduled.execution` with `source` (asked for by 2.4 triage #8, no personal data); accepted exception to the tag rule.
+- [x] [Review][Patch] Resilience arch rule passed with any single R4j annotation [ingestion-service/src/test/java/com/percyvalmasuku/txagg/ingestion/ArchitectureTest.java] — now requires `@Retry`, `@CircuitBreaker` and `@Bulkhead` on each adapter's `fetchPage`, each named with its own `RESILIENCE_INSTANCE`; removing EFT's breaker fails it.
+- [x] [Review][Patch] E2E isolation did not show healthy sources unaffected [e2e-tests/src/test/java/com/percyvalmasuku/txagg/e2e/SourceIsolationE2EIT.java] — asserts card/EFT/cash-voucher `failure|rejected` stay flat and their breakers stay closed while POS fails.
+- [x] [Review][Patch] Serial e2e run only stated in comments [e2e-tests/src/test/java/com/percyvalmasuku/txagg/e2e/SourceIsolationE2EIT.java] — `@Isolated`.
+- [x] [Review][Patch] `WalkthroughIT` javadoc said totals "are fixed" [e2e-tests/src/test/java/com/percyvalmasuku/txagg/e2e/WalkthroughIT.java:29] — aligned with compose/README.
+
+Rejected: no-tests claim (false, tests exist outside chunk); 429/408 non-transient (2.4 spec); rejection classified in metrics adapter (2.5 spec); single `failure` outcome / no reason tag (spec tag rule); no latency/freshness metrics (out of scope); ignore-list retry config (ADR 0007 design, bugs still fail loudly); shutdown interrupt counted as failure (shutdown only, state not persisted); cursor cycle A→B→A (contract violation, loop pre-dates epic); CV `lastSeq` beyond returned events (contract defines it as highest returned); `WalkthroughIT` helper spin (mock contract violation, test only); hang/half-open not proven e2e (covered by `SourceIsolationIT`/`PollSchedulerTest`, spec scope); baseline reads outside `awaitTrue` (`Prometheus.scalar` retries); card adapter cleanup beyond scope (behaviour unchanged); resilience override missing from `.env.example` (e2e-only, not `txagg.*`); adapter settings/client duplication (self-contained adapters by design); inconsistent cursor validation (bad EFT cursor fails loudly as non-transient); `errorRate` < 1e-6 never fires (mock-only knob); hung mock requests hold threads (mock-only, 5-min cap).
+
+Epic 2 code review pass 2 (2026-11-18), test-code chunk (`ingestion-service/src/test`, `mock-sources/src/test`).
+
+- [x] [Review][Patch] Production 30s breaker open wait never asserted (every IT/e2e overrides it) [ingestion-service/src/test/java/com/percyvalmasuku/txagg/ingestion/FetchSourceForCustomerIT.java] — asserts 30s for all four breakers in the un-overridden shared context.
+- [x] [Review][Patch] `readEftToTheEnd` took a non-200 as the end [mock-sources/src/test/java/com/percyvalmasuku/txagg/mocks/TestHttp.java] — status check as in its siblings.
+- [x] [Review][Patch] EFT contract cursor only `isPresent` [ingestion-service/src/test/java/com/percyvalmasuku/txagg/ingestion/EftSourceContractIT.java] — `contains(mock.eftEnd(customer))`.
+- [x] [Review][Patch] POS stale-cursor contract test accepted a transient classification [ingestion-service/src/test/java/com/percyvalmasuku/txagg/ingestion/PosSourceContractIT.java] — asserts `NonTransientSourceException`.
+- [x] [Review][Patch] Core rule banned only `io.micrometer.core..` [ingestion-service/src/test/java/com/percyvalmasuku/txagg/ingestion/ArchitectureRules.java] — `io.micrometer..`.
+- [x] [Review][Patch] Import order in `ArchitectureTest` after pass-1 patch — sorted.
+- [x] [Review][Defer] `IngestionPropertiesTest` asserts a hand-copied map, not `application.yaml` [ingestion-service/src/test/java/com/percyvalmasuku/txagg/ingestion/config/IngestionPropertiesTest.java] — deferred: pre-existing pattern from Epic 1 (card), extended to three sources.
+
+Rejected (pass 2): 429/408 and ignore-list retry (ruled in pass 1/spec); unbounded helper loops, POS-999999 overflow, container leak on reset failure, hang-test shutdown after an already failed assertion, `>=` seed counts (test-only, unreachable or low value); 2s open-wait flake (≈1.5s margin); exact rejection arithmetic (stronger, intended); fixed wait in `ScheduledIngestionIT`; cursor-unchanged on null cursor (unit never writes a cursor on failure by construction); bulkhead rejection not via use case (classification unit-tested, breaker path end to end); store failure on first page (still proves no count); OTLP check enabling OTLP (on by default); tag rule scope (accepted scheduler exception); class-level annotation hole; `PollSchedulerTest`/card-missing/`records.rejected` tag/metrics-port-throws gaps (low value); harness duplication, container count, hang test placement, redundant 5xx request, `SourceFaultsTest` style.
+
 ## Implementation Notes
 
 - A unit whose earlier attempts fail and whose last retry is refused by the breaker it just opened counts `rejected` (the exception that ended it is `CallNotPermittedException`); `SourceIsolationIT` asserts failure +1, rejected +2 for the three POS units.

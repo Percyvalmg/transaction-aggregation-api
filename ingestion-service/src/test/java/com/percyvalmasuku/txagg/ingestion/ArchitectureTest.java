@@ -6,10 +6,16 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
+import io.github.resilience4j.bulkhead.annotation.Bulkhead;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Method;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
@@ -217,6 +223,27 @@ class ArchitectureTest {
         assertThat(annotated).containsExactly(
                 "adapter.out.source.card", "adapter.out.source.cashvoucher", "adapter.out.source.eft",
                 "adapter.out.source.pos");
+    }
+
+    /** Each adapter's fetchPage carries all three, each named with that adapter's own instance. */
+    @ParameterizedTest
+    @CsvSource({
+        "adapter.out.source.card.CardTransactionSource",
+        "adapter.out.source.eft.EftTransactionSource",
+        "adapter.out.source.cashvoucher.CashVoucherTransactionSource",
+        "adapter.out.source.pos.PosTransactionSource"
+    })
+    void eachSourceAdapterFetchesThroughItsOwnRetryBreakerAndBulkhead(String adapter) throws ReflectiveOperationException {
+        Class<?> type = Class.forName(SERVICE + "." + adapter);
+        String instance = (String) type.getField("RESILIENCE_INSTANCE").get(null);
+        Method fetchPage = type.getMethod("fetchPage", UUID.class, Optional.class);
+
+        assertThat(fetchPage.getAnnotation(Retry.class)).as("@Retry on %s", adapter)
+                .isNotNull().extracting(Retry::name).isEqualTo(instance);
+        assertThat(fetchPage.getAnnotation(CircuitBreaker.class)).as("@CircuitBreaker on %s", adapter)
+                .isNotNull().extracting(CircuitBreaker::name).isEqualTo(instance);
+        assertThat(fetchPage.getAnnotation(Bulkhead.class)).as("@Bulkhead on %s", adapter)
+                .isNotNull().extracting(Bulkhead::name).isEqualTo(instance);
     }
 
     private static List<String> violations(ArchRule rule) {

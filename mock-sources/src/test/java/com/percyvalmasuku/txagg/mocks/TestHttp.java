@@ -94,7 +94,11 @@ public final class TestHttp {
         List<JsonNode> records = new ArrayList<>();
         String token = after;
         while (true) {
-            JsonNode body = json(get(eftPath(customerId, token, limit)));
+            HttpResponse<String> response = get(eftPath(customerId, token, limit));
+            if (response.statusCode() != 200) {
+                throw new IllegalStateException("the EFT source answered " + response.statusCode());
+            }
+            JsonNode body = json(response);
             if (body.path("items").isEmpty()) {
                 return new EftRead(records, body.path("next").asString());
             }

@@ -19,6 +19,7 @@ import com.percyvalmasuku.txagg.ingestion.application.fakes.Records;
 import com.percyvalmasuku.txagg.ingestion.config.IngestionProperties;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalCandidate;
 import com.percyvalmasuku.txagg.ingestion.domain.Source;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -120,6 +121,16 @@ class FetchSourceForCustomerIT extends SharedDatabaseContext {
                 .containsExactlyInAnyOrder(Source.CARD, Source.EFT, Source.CASH_VOUCHER, Source.POS);
         assertThat(context.getBeansOfType(PollScheduler.class)).isEmpty();
         assertThat(context.getBeansOfType(PollRegisteredCustomers.class)).hasSize(1);
+    }
+
+    /** The open wait of {@code application.yaml}; every other test that opens a breaker shortens it. */
+    @Test
+    void eachSourceBreakerWaitsThirtySecondsOpenBeforeItHalfOpensByItself() {
+        CircuitBreakerRegistry breakers = context.getBean(CircuitBreakerRegistry.class);
+        for (String name : List.of("card", "eft", "cash-voucher", "pos")) {
+            assertThat(breakers.circuitBreaker(name).getCircuitBreakerConfig().getWaitIntervalFunctionInOpenState()
+                    .apply(1)).as(name).isEqualTo(Duration.ofSeconds(30).toMillis());
+        }
     }
 
     @ParameterizedTest

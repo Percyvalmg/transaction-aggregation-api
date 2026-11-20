@@ -98,7 +98,7 @@ class EftSourceContractIT {
             Read read = readToTheEnd(customer, Optional.empty());
 
             assertThat(read.candidates()).hasSize(SEED_RECORDS);
-            assertThat(read.cursor()).isPresent();
+            assertThat(read.cursor()).contains(mock.eftEnd(customer));
             List<CanonicalTransaction> transactions = accepted(read.candidates(), customer);
             assertThat(transactions).allSatisfy(transaction -> {
                 assertThat(transaction.source()).isEqualTo(Source.EFT);

@@ -3,6 +3,7 @@ package com.percyvalmasuku.txagg.ingestion;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.NonTransientSourceException;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.pos.PosSourceSettings;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.pos.PosTransactionSource;
 import com.percyvalmasuku.txagg.ingestion.application.SourcePage;
@@ -178,7 +179,7 @@ class PosSourceContractIT {
         Optional<String> stale = Optional.of(foreign);
 
         assertThatThrownBy(() -> adapter.fetchPage(customer, stale))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(NonTransientSourceException.class)
                 .hasMessageContaining("400")
                 .hasMessageNotContaining(foreign)
                 .hasMessageNotContaining(customer.toString());
