@@ -151,6 +151,12 @@
   summary: query-api's dead letters keep their record's partition, so a categorised (or ingested) topic with more partitions than `TXAGG_KAFKA_PARTITIONS` gives the DLT makes the dead-letter send fail and the poison record redeliver forever (medium).
   evidence: `ReadModelConfig.deadLetterPartition` pins `consumed.partition()`; the categorised topic is declared by categoriser-service from its own setting. Same pre-existing pattern in categoriser-service; `.env.example` only documents "keep equal". Fix: a start-up check of source vs DLT partition counts, or an unpinned partition when out of range, in both services.
 
+## Deferred from: code review of story 5.1 (2026-11-20)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-1-a-customer-fetches-one-transaction.md`
+  summary: `TransactionByIdApiIT.insert` hand-writes the `read_transaction` column list and values that `TransactionsApiIT.insert`/`insertCategorised` also write, so the two API test fixtures can drift on the next schema change (low).
+  evidence: Extracting a shared test fixture means editing `TransactionsApiIT`, which Story 5.2 is changing in parallel; do it once 5.2 has merged (5.4's `overridden_at` is nullable, so it does not break either insert).
+
 
 ## Deferred from: code review of story 5.2 (2026-11-20)
 
