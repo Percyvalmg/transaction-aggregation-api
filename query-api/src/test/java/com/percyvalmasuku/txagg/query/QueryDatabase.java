@@ -4,9 +4,13 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.MountableFile;
 
@@ -59,6 +63,22 @@ final class QueryDatabase {
                 "txagg.auth.issuer-uri", TestTokens.UNUSED_ISSUER,
                 "management.otlp.metrics.export.enabled", false,
                 "management.tracing.export.otlp.enabled", false);
+    }
+
+    /**
+     * The service on this database without its web server or Kafka: the address only satisfies the
+     * placeholder, nothing is declared and the listener does not start. The caller closes it.
+     */
+    ConfigurableApplicationContext startWithoutWebOrKafka() {
+        Map<String, Object> service = new HashMap<>(properties());
+        service.put("txagg.kafka.bootstrap-servers", "localhost:9");
+        service.put("txagg.registry.url", "http://localhost:9");
+        service.put("spring.kafka.admin.auto-create", false);
+        service.put("spring.kafka.listener.auto-startup", false);
+        service.put("logging.level.org.apache.kafka", "OFF");
+        return new SpringApplicationBuilder(QueryApiApplication.class)
+                .web(WebApplicationType.NONE)
+                .run(arguments(service));
     }
 
     /**

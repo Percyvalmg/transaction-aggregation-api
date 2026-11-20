@@ -17,6 +17,7 @@ import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -162,22 +163,26 @@ final class ArchitectureRules {
     }
 
     /**
-     * Every change to a read-model transaction goes through the one use case (AD-9): no class
-     * outside {@code application} calls {@code ReadModelStore.insert} or {@code update}. The class
-     * implementing the store is exempt; reading with {@code lock} is not a write.
+     * Every change to a read-model transaction and to the daily rollups goes through the one use
+     * case (AD-9): no class outside {@code application} calls {@code ReadModelStore.insert} or
+     * {@code update}, or {@code DailyRollupStore.add}. The classes implementing the stores are
+     * exempt; reading with {@code lock} is not a write.
      */
     static ArchRule onlyApplicationWritesTheReadModel(String root) {
-        String store = root + ".application.ReadModelStore";
+        Map<String, Set<String>> writes = Map.of(
+                root + ".application.ReadModelStore", Set.of("insert", "update"),
+                root + ".application.DailyRollupStore", Set.of("add"));
         return noClasses()
                 .that().resideInAPackage(root + "..")
                 .and().resideOutsideOfPackage(root + ".application..")
-                .and(DescribedPredicate.describe("do not implement ReadModelStore",
-                        (JavaClass javaClass) -> !javaClass.isAssignableTo(store)))
+                .and(DescribedPredicate.describe("do not implement a store of the read model",
+                        (JavaClass javaClass) -> writes.keySet().stream().noneMatch(javaClass::isAssignableTo)))
                 .should().accessTargetWhere(DescribedPredicate.describe("writes the read model", access ->
                         access.getTarget() instanceof AccessTarget.CodeUnitAccessTarget target
-                                && target.getOwner().isAssignableTo(store)
-                                && Set.of("insert", "update").contains(target.getName())))
-                .as("no class outside application writes the read model")
+                                && writes.entrySet().stream().anyMatch(store ->
+                                        target.getOwner().isAssignableTo(store.getKey())
+                                                && store.getValue().contains(target.getName()))))
+                .as("no class outside application writes the read model or its rollups")
                 .allowEmptyShould(true);
     }
 
