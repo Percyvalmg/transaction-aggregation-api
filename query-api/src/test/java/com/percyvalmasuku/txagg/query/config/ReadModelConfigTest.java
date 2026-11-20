@@ -23,6 +23,7 @@ import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.kafka.listener.CommonErrorHandler;
@@ -88,6 +89,13 @@ class ReadModelConfigTest {
                 "listener failed", new DataAccessResourceFailureException("database down")));
     }
 
+    /** A category code the taxonomy copy lacks yet (a newer categoriser): held until query-api has it. */
+    @Test
+    void categoryCodeRefusedByTheTaxonomyForeignKeyIsRetriedWithoutLimit() {
+        assertNeverRecovered(new ListenerExecutionFailedException("listener failed",
+                new DataIntegrityViolationException("violates foreign key constraint read_transaction_category_fk")));
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void invalidEventIsDeadLetteredAtOnceOnItsPartition() {
@@ -97,9 +105,27 @@ class ReadModelConfigTest {
 
         ArgumentCaptor<ProducerRecord<Object, Object>> sent = ArgumentCaptor.forClass(ProducerRecord.class);
         verify(events).send(sent.capture());
-        assertThat(sent.getValue().topic()).isEqualTo(ReadModelConfig.DEAD_LETTER_TOPIC);
+        assertThat(sent.getValue().topic()).isEqualTo(ReadModelConfig.INGESTED_DEAD_LETTER_TOPIC)
+                .isEqualTo("txagg.transaction.ingested.v1.txagg.query.dlt");
         assertThat(sent.getValue().partition()).isEqualTo(2);
         assertThat(sent.getValue().value()).isEqualTo("event");
         verify(bytes, never()).send(any(ProducerRecord.class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aCategorisedRecordIsDeadLetteredToTheCategorisedDeadLetterTopic() {
+        ConsumerRecord<String, Object> categorised =
+                new ConsumerRecord<>(Topics.TRANSACTION_CATEGORISED, 1, 7L, "customer", "event");
+
+        handler.handleRemaining(
+                new ListenerExecutionFailedException("listener failed", new InvalidEventException("categoryCode")),
+                List.of(categorised), consumer, container);
+
+        ArgumentCaptor<ProducerRecord<Object, Object>> sent = ArgumentCaptor.forClass(ProducerRecord.class);
+        verify(events).send(sent.capture());
+        assertThat(sent.getValue().topic()).isEqualTo(ReadModelConfig.CATEGORISED_DEAD_LETTER_TOPIC)
+                .isEqualTo("txagg.transaction.categorised.v1.txagg.query.dlt");
+        assertThat(sent.getValue().partition()).isEqualTo(1);
     }
 }

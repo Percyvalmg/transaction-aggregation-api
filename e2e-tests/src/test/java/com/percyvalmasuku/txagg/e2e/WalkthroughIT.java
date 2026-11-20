@@ -38,7 +38,7 @@ class WalkthroughIT {
     private static final Pattern NEXT_LINK = Pattern.compile("^<([^>]+)>; rel=\"next\"$");
 
     @Test
-    void reviewerTokenFromTheHostIsAcceptedAndListsPendingTransactions() {
+    void reviewerTokenFromTheHostIsAcceptedAndListsTransactionsThatGainACategory() {
         String token = Keycloak.userToken("demo-spaza");
         assertThat(Keycloak.claims(token).path("iss").asString())
                 .as("issuer of the host-issued token")
@@ -50,7 +50,7 @@ class WalkthroughIT {
             HttpResponse<String> response = listTransactions(token, null);
             assertThat(response.statusCode()).as("GET /transactions with the host-issued token").isEqualTo(200);
             page = Stack.json(response);
-            if (!page.path("items").isEmpty()) {
+            if (hasACategorisedItem(page)) {
                 break;
             }
             LockSupport.parkNanos(POLL_PAUSE.toNanos());
@@ -60,7 +60,20 @@ class WalkthroughIT {
         List<JsonNode> items = new ArrayList<>();
         page.path("items").forEach(items::add);
         assertThat(items).as("transactions of demo-spaza after %s", ARRIVAL_TIMEOUT).isNotEmpty();
-        assertAwaitingCategorisation(items);
+        assertCategorisationIsConsistent(items);
+        assertThat(hasACategorisedItem(page))
+                .as("categoriser-service and query-api categorise a transaction of demo-spaza within %s",
+                        ARRIVAL_TIMEOUT)
+                .isTrue();
+    }
+
+    private static boolean hasACategorisedItem(JsonNode page) {
+        for (JsonNode item : page.path("items")) {
+            if ("CATEGORISED".equals(item.path("categorisationStatus").asString())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @ParameterizedTest(name = "{0}: every card, EFT, cash-voucher and POS record reaches the API with no request")
@@ -97,7 +110,7 @@ class WalkthroughIT {
                             + " docker compose -f compose.yaml -f compose.e2e.yaml up --detach --wait",
                     username, customerId, items.size(), expected, ARRIVAL_TIMEOUT);
         }
-        assertAwaitingCategorisation(items);
+        assertCategorisationIsConsistent(items);
         assertThat(items).extracting(item -> item.path("id").asString()).doesNotHaveDuplicates();
         assertThat(items.stream().filter(item -> "EFT".equals(item.path("source").asString())).count())
                 .as("EFT transactions of %s", username)
@@ -110,13 +123,26 @@ class WalkthroughIT {
                 .isEqualTo(pos);
     }
 
-    private static void assertAwaitingCategorisation(List<JsonNode> items) {
+    /**
+     * Each transaction either awaits categorisation (no category nor group, never shown as
+     * {@code UNCATEGORISED}) or is categorised with both; the categoriser decides which, and when.
+     */
+    private static void assertCategorisationIsConsistent(List<JsonNode> items) {
         assertThat(items).isNotEmpty().allSatisfy(item -> {
             assertThat(item.path("source").asString()).isIn("CARD", "EFT", "CASH_VOUCHER", "POS");
-            assertThat(item.path("categorisationStatus").asString()).isEqualTo("PENDING");
             assertThat(item.has("category")).as("category written, not omitted").isTrue();
-            assertThat(item.path("category").isNull()).as("category is null").isTrue();
-            assertThat(item.path("group").isNull()).as("group is null").isTrue();
+            assertThat(item.has("group")).as("group written, not omitted").isTrue();
+            String status = item.path("categorisationStatus").asString();
+            assertThat(status).isIn("PENDING", "CATEGORISED");
+            boolean pending = "PENDING".equals(status);
+            assertThat(item.path("category").isNull()).as("category is null exactly while PENDING").isEqualTo(pending);
+            assertThat(item.path("group").isNull()).as("group is null exactly while PENDING").isEqualTo(pending);
+            if (!pending) {
+                assertThat(item.path("category").path("code").asString()).isNotBlank();
+                assertThat(item.path("category").path("name").asString()).isNotBlank();
+                assertThat(item.path("group").path("code").asString()).isNotBlank();
+                assertThat(item.path("group").path("name").asString()).isNotBlank();
+            }
         });
     }
 

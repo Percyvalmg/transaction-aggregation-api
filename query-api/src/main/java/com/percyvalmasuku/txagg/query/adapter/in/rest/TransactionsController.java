@@ -63,7 +63,7 @@ public class TransactionsController {
                 .toList();
         String next = null;
         if (slice.more()) {
-            var last = slice.rows().getLast();
+            var last = slice.rows().getLast().transaction();
             next = new PageCursor(last.transactedAt(), last.transactionId()).encode();
         }
         return new TransactionPage(items, next);

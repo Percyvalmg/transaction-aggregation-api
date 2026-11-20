@@ -114,16 +114,17 @@ class ReadModelMigrationIT {
     }
 
     @Test
-    void migrationsAreTheReadModelTheListIndexAndTheTaxonomy() throws Exception {
+    void migrationsAreTheReadModelTheListIndexTheTaxonomyAndItsReference() throws Exception {
         assertThat(DATABASE.asAdmin("select coalesce(version, 'R') || ' ' || description"
                         + " from query.flyway_schema_history where success order by installed_rank"))
-                .containsExactly("1 read model", "2 transaction list index", "3 taxonomy", "R taxonomy");
+                .containsExactly("1 read model", "2 transaction list index", "3 taxonomy", "4 categorised read model",
+                        "R taxonomy");
     }
 
     @Test
     void acceptsAValidPendingAndAValidCategorisedRow() throws Exception {
         insert(Map.of());
-        insert(Map.of("category_code", "'GROCERIES'", "categorisation_status", "'CATEGORISED'",
+        insert(Map.of("category_code", "'STOCK_AND_SUPPLIES'", "categorisation_status", "'CATEGORISED'",
                 "ruleset_version", "3", "mcc", "null", "masked_card_ref", "null", "source", "'EFT'"));
 
         assertThat(DATABASE.asAdmin("select count(*) from query.read_transaction")).containsExactly("2");
@@ -138,12 +139,28 @@ class ReadModelMigrationIT {
         "currency              | 'zar'               | read_transaction_currency_ck",
         "mcc                   | '54a1'              | read_transaction_mcc_ck",
         "masked_card_ref       | '4111111111111111'  | read_transaction_masked_card_ref_ck",
-        "category_code         | 'GROCERIES'         | read_transaction_pending_category_ck",
-        "categorisation_status | 'CATEGORISED'       | read_transaction_pending_category_ck"
+        "category_code         | 'UTILITIES'         | read_transaction_pending_category_ck",
+        "categorisation_status | 'OVERRIDDEN'        | read_transaction_pending_category_ck"
     })
     void refusesWhatTheIngestionStoreRefusesAndACategoryOnAPendingRow(
             String column, String value, String constraint) {
         assertThatThrownBy(() -> insert(Map.of(column, value))).hasMessageContaining(constraint);
+    }
+
+    @Test
+    void refusesACategoryOutsideTheTaxonomyCopyAndACategorisedRowWithoutAPositiveRuleset() {
+        Map<String, String> categorised = Map.of("category_code", "'UTILITIES'", "categorisation_status",
+                "'CATEGORISED'", "ruleset_version", "1");
+        Map<String, String> unknownCode = new HashMap<>(categorised);
+        unknownCode.put("category_code", "'GROCERIES'");
+        Map<String, String> noRuleset = new HashMap<>(categorised);
+        noRuleset.put("ruleset_version", "null");
+        Map<String, String> zeroRuleset = new HashMap<>(categorised);
+        zeroRuleset.put("ruleset_version", "0");
+
+        assertThatThrownBy(() -> insert(unknownCode)).hasMessageContaining("read_transaction_category_fk");
+        assertThatThrownBy(() -> insert(noRuleset)).hasMessageContaining("read_transaction_categorised_ruleset_ck");
+        assertThatThrownBy(() -> insert(zeroRuleset)).hasMessageContaining("read_transaction_ruleset_version_ck");
     }
 
     @Test

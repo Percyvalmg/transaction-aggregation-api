@@ -78,7 +78,7 @@ class ReadModelStoreIT {
         ReadTransaction categorised = new ReadTransaction(
                 id, pending.customerId(), ReadTransaction.Source.EFT, "E-7", new BigDecimal("0.0001"), "USD",
                 ReadTransaction.Direction.DEBIT, Instant.parse("2026-11-15T08:00:00Z"), LocalDate.parse("2026-11-15"),
-                "Another description", null, null, "GROCERIES", CategorisationStatus.CATEGORISED, 7);
+                "Another description", null, null, "STOCK_AND_SUPPLIES", CategorisationStatus.CATEGORISED, 7);
         transaction.executeWithoutResult(status -> {
             assertThat(store.lock(id)).contains(pending);
             store.update(categorised);

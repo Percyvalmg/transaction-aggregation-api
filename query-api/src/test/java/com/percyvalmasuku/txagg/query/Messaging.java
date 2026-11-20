@@ -6,9 +6,11 @@ import com.percyvalmasuku.txagg.contracts.Topics;
 import com.percyvalmasuku.txagg.contracts.events.CanonicalTransaction;
 import com.percyvalmasuku.txagg.contracts.events.Direction;
 import com.percyvalmasuku.txagg.contracts.events.Source;
+import com.percyvalmasuku.txagg.contracts.events.TransactionCategorised;
 import com.percyvalmasuku.txagg.contracts.events.TransactionIngested;
 import io.apicurio.registry.serde.avro.AvroKafkaSerializer;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -74,10 +76,13 @@ final class Messaging {
 
     /** Declares {@code txagg.transaction.ingested.v1} as ingestion-service does. */
     static void createIngestedTopic(KafkaContainer kafka) throws Exception {
+        createTopic(kafka, Topics.TRANSACTION_INGESTED);
+    }
+
+    /** Declares {@code topic} as its producing service does, with {@link #PARTITIONS} partitions. */
+    static void createTopic(KafkaContainer kafka, String topic) throws Exception {
         try (Admin admin = admin(kafka)) {
-            admin.createTopics(List.of(new NewTopic(Topics.TRANSACTION_INGESTED, PARTITIONS, (short) 1)))
-                    .all()
-                    .get();
+            admin.createTopics(List.of(new NewTopic(topic, PARTITIONS, (short) 1))).all().get();
         }
     }
 
@@ -109,7 +114,29 @@ final class Messaging {
 
     /** Sends one record to the ingested topic and waits for its acknowledgement. */
     static <V> RecordMetadata send(KafkaProducer<String, V> producer, String key, V value) throws Exception {
-        return producer.send(new ProducerRecord<>(Topics.TRANSACTION_INGESTED, key, value)).get();
+        return send(producer, Topics.TRANSACTION_INGESTED, key, value);
+    }
+
+    /** Sends one record to {@code topic} and waits for its acknowledgement. */
+    static <V> RecordMetadata send(KafkaProducer<String, V> producer, String topic, String key, V value)
+            throws Exception {
+        return producer.send(new ProducerRecord<>(topic, key, value)).get();
+    }
+
+    /**
+     * The categorised event categoriser-service would emit for {@code ingested}: its transaction
+     * copied unmodified, the event id derived from the ingested one and the rule-set version.
+     */
+    static TransactionCategorised categorised(TransactionIngested ingested, String categoryCode, int rulesetVersion) {
+        String name = ingested.getEventId() + "/" + rulesetVersion;
+        return TransactionCategorised.newBuilder()
+                .setEventId(UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)).toString())
+                .setOccurredAt(Instant.parse("2026-11-17T08:00:01Z"))
+                .setTransaction(CanonicalTransaction.newBuilder(ingested.getTransaction()).build())
+                .setCategoryCode(categoryCode)
+                .setStrategyId("MCC")
+                .setRulesetVersion(rulesetVersion)
+                .build();
     }
 
     static TransactionIngested event(UUID customer, UUID transaction, BigDecimal amount, Instant transactedAt) {

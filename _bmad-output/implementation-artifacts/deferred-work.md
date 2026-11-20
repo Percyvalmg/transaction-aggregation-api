@@ -141,3 +141,13 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-2-one-sync-at-a-time-with-a-cooldown.md`
   summary: The `too-many-requests` (429) problem type is served by ingestion-service but not yet listed in `docs/problem-types.md` (low).
   evidence: query-api's `ProblemTypesDocTest` requires the doc to equal query-api's enum exactly; Story 6.3 makes the doc cover both services and must add the row and relax that test to the union.
+
+## Deferred from: code review of story 3.4 (2026-11-20)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-4-a-customer-sees-categories-on-their-transactions.md`
+  summary: A categorised event with a well-formed category code the query-api taxonomy copy lacks (categoriser on a newer taxonomy file) is refused by `read_transaction_category_fk` and retried without limit, holding its partition until query-api is redeployed with the code, with no metric or alert (medium).
+  evidence: Intended by the spec's Design Notes (never dead-letter a valid categorisation, never show a nameless category); `CategorisedProjectionIT` proves hold-then-apply. Only `DefaultErrorHandler`'s retry log signals it. Belongs with the Epic 7 metrics item (held partition / retry count), or a deploy rule that query-api ships a taxonomy change first.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-4-a-customer-sees-categories-on-their-transactions.md`
+  summary: query-api's dead letters keep their record's partition, so a categorised (or ingested) topic with more partitions than `TXAGG_KAFKA_PARTITIONS` gives the DLT makes the dead-letter send fail and the poison record redeliver forever (medium).
+  evidence: `ReadModelConfig.deadLetterPartition` pins `consumed.partition()`; the categorised topic is declared by categoriser-service from its own setting. Same pre-existing pattern in categoriser-service; `.env.example` only documents "keep equal". Fix: a start-up check of source vs DLT partition counts, or an unpinned partition when out of range, in both services.
+
