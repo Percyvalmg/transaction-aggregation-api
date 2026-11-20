@@ -6,12 +6,12 @@ Every error `query-api` and `ingestion-service` return is an RFC 9457 problem de
 
 | Code | Status | Served by | Meaning |
 |---|---|---|---|
-| `bad-request` | 400 | query-api, ingestion-service | The request is malformed in a way no more specific code covers. |
+| `bad-request` | 400 | query-api, ingestion-service | The request is malformed in a way no more specific code covers, such as a transaction id in the path that is not a UUID on `query-api`. |
 | `invalid-parameter` | 400 | query-api, ingestion-service | A query parameter is malformed or out of range: on `query-api`, `limit` outside 1 to 200 or not a number, or a `cursor` the service did not write. `ingestion-service` takes no query parameter today, so it answers this code only once one is added. |
 | `unsupported-api-version` | 400 | query-api, ingestion-service | The `API-Version` header names a version the API does not serve. Without the header, version 1 is served. |
 | `unauthenticated` | 401 | query-api, ingestion-service | No bearer token, or one that is malformed, expired, badly signed, from another issuer or for another audience. |
 | `forbidden` | 403 | query-api, ingestion-service | The token is valid but carries no `customer_id` claim holding a UUID; on `ingestion-service` also a customer who is not registered. |
-| `not-found` | 404 | query-api, ingestion-service | Nothing is served at the path, including Actuator paths other than the liveness and readiness probes; on `ingestion-service` also a sync that is unknown or another customer's. |
+| `not-found` | 404 | query-api, ingestion-service | Nothing is served at the path, including Actuator paths other than the liveness and readiness probes; on `query-api` also a transaction id that is not one of the caller's, whether or not another customer has it; on `ingestion-service` also a sync that is unknown or another customer's. |
 | `method-not-allowed` | 405 | query-api, ingestion-service | The path does not support the HTTP method. |
 | `not-acceptable` | 406 | query-api, ingestion-service | The resource cannot be returned in any media type the `Accept` header allows. |
 | `unsupported-media-type` | 415 | query-api, ingestion-service | The request body has a media type the resource does not accept. |
