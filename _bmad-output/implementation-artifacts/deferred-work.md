@@ -90,6 +90,8 @@
   summary: `IngestionPropertiesTest.yaml()` asserts a hand-copied map labelled "the defaults of `application.yaml`" and never reads the file, so a changed `txagg.ingestion.*` timeout default (e.g. `pos.response-timeout` 5s to 60s) ships untested.
   evidence: pre-existing from Epic 1 (card); Epic 2 extended it to EFT, cash-voucher and POS. Fix: load `application.yaml` via `YamlPropertySourceLoader` and bind from it.
 
+## Deferred from: code review of story 6.1 (2026-11-20)
+
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-1-a-customer-requests-a-sync-and-follows-it.md`
   summary: Start-up recovery fails every IN_PROGRESS sync, so a second ingestion instance would fail the first one's live syncs.
   evidence: JdbcSyncStore.failInProgress has no owner filter; only one instance runs today (compose).
@@ -105,3 +107,12 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-1-a-customer-requests-a-sync-and-follows-it.md`
   summary: A database failure inside a sync unit is reported to the customer as SOURCE_UNAVAILABLE.
   evidence: SourceFailureReasons maps any non-timeout, non-rejected cause to SOURCE_UNAVAILABLE; a distinct code would change the API contract.
+
+## Deferred from: code review of story 3.2 (2026-11-20)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-2-rules-decide-a-category-for-any-transaction.md`
+  summary: The categoriser reads its ruleset once at start-up, so a running instance keeps stamping results with the old rules and version after a rules migration applied by a newer instance (rolling deploy) or an ad-hoc edit (medium).
+  evidence: `CategorisationConfig.ruleset()` loads once; `raise_ruleset_version` raises the DB version on any change. Spine open question "how re-categorisation is triggered after a ruleset change" covers it; needs a reload or a version check per batch in Story 3.3 or later.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-2-rules-decide-a-category-for-any-transaction.md`
+  summary: No metric counts categorisation outcomes by strategy (MCC, KEYWORD, FALLBACK), so a rise in UNCATEGORISED or unmapped MCCs is invisible (medium).
+  evidence: Only a start-up log of the loaded ruleset version exists. Belongs with Story 3.3's consumer and Epic 7 observability (category codes and strategy ids only, never descriptions).
