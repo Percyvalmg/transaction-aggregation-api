@@ -36,8 +36,6 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.kafka.KafkaContainer;
-import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.MountableFile;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -53,30 +51,16 @@ import tools.jackson.databind.json.JsonMapper;
 @DirtiesContext
 class PlatformIT {
 
-    private static final String OWN_SCHEMA = "categoriser";
+    private static final String OWN_SCHEMA = CategoriserDatabase.OWN_SCHEMA;
     private static final List<String> ALL_SCHEMAS = List.of("ingestion", "categoriser", "query", "registry");
     private static final List<String> OTHER_SCHEMAS =
             ALL_SCHEMAS.stream().filter(schema -> !schema.equals(OWN_SCHEMA)).toList();
 
-    // Generated per run: no credential is written down anywhere.
-    private static final String OWN_PASSWORD = UUID.randomUUID().toString();
-
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(ComposeFile.image("postgres"))
-            .withDatabaseName("txagg")
-            .withUsername("txagg_admin")
-            .withPassword(UUID.randomUUID().toString())
-            .withEnv("INGESTION_DB_PASSWORD", passwordFor("ingestion"))
-            .withEnv("CATEGORISER_DB_PASSWORD", passwordFor("categoriser"))
-            .withEnv("QUERY_DB_PASSWORD", passwordFor("query"))
-            .withEnv("REGISTRY_DB_PASSWORD", UUID.randomUUID().toString())
-            .withCopyFileToContainer(
-                    MountableFile.forHostPath(ComposeFile.postgresInitScript(), 0755),
-                    "/docker-entrypoint-initdb.d/01-roles-and-schemas.sh");
+    private static final CategoriserDatabase DATABASE = CategoriserDatabase.start();
 
     private static final KafkaContainer KAFKA = new KafkaContainer(ComposeFile.image("kafka"));
 
     static {
-        POSTGRES.start();
         KAFKA.start();
     }
 
@@ -97,18 +81,8 @@ class PlatformIT {
 
     @DynamicPropertySource
     static void environment(DynamicPropertyRegistry registry) {
-        registry.add("txagg.db.host", POSTGRES::getHost);
-        registry.add("txagg.db.port", () -> POSTGRES.getMappedPort(5432));
-        registry.add("txagg.db.name", POSTGRES::getDatabaseName);
-        registry.add("txagg.db.password", () -> OWN_PASSWORD);
+        DATABASE.register(registry);
         registry.add("txagg.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
-        // No OTLP backend in this test.
-        registry.add("management.otlp.metrics.export.enabled", () -> false);
-        registry.add("management.tracing.export.otlp.enabled", () -> false);
-    }
-
-    private static String passwordFor(String schema) {
-        return schema.equals(OWN_SCHEMA) ? OWN_PASSWORD : UUID.randomUUID().toString();
     }
 
     @Test
@@ -288,7 +262,7 @@ class PlatformIT {
 
     private static List<String> asAdmin(String sql) throws Exception {
         List<String> rows = new ArrayList<>();
-        try (Connection connection = POSTGRES.createConnection("");
+        try (Connection connection = DATABASE.container().createConnection("");
                 Statement statement = connection.createStatement()) {
             if (statement.execute(sql)) {
                 try (ResultSet results = statement.getResultSet()) {
