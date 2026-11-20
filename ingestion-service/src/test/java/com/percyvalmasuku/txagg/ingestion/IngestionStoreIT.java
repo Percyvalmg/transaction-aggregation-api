@@ -55,7 +55,7 @@ class IngestionStoreIT extends SharedDatabaseContext {
 
         Map<String, Object> row = cursorRow();
         assertThat(row.get("cursor")).isNull();
-        assertThat(row.get("lease_holder")).isEqualTo(holder);
+        assertThat(row).containsEntry("lease_holder", holder);
         assertThat(instant(row.get("locked_until"))).isEqualTo(NOW.plus(LEASE));
     }
 
@@ -65,7 +65,7 @@ class IngestionStoreIT extends SharedDatabaseContext {
         claim(first, NOW);
 
         assertThat(claim(UUID.randomUUID(), NOW.plusSeconds(119))).isEmpty();
-        assertThat(cursorRow().get("lease_holder")).isEqualTo(first);
+        assertThat(cursorRow()).containsEntry("lease_holder", first);
         assertThat(count("select count(*) from source_cursor")).isEqualTo(1);
     }
 
@@ -75,7 +75,7 @@ class IngestionStoreIT extends SharedDatabaseContext {
         UUID next = UUID.randomUUID();
 
         assertThat(claim(next, NOW.plus(LEASE).plusMillis(1))).isPresent();
-        assertThat(cursorRow().get("lease_holder")).isEqualTo(next);
+        assertThat(cursorRow()).containsEntry("lease_holder", next);
     }
 
     @Test
@@ -86,7 +86,7 @@ class IngestionStoreIT extends SharedDatabaseContext {
         claim(successor, NOW.plus(LEASE).plusSeconds(1));
 
         store.release(Source.CARD, CUSTOMER, crashed);
-        assertThat(cursorRow().get("lease_holder")).as("successor's lease kept").isEqualTo(successor);
+        assertThat(cursorRow()).as("successor's lease kept").containsEntry("lease_holder", successor);
 
         store.release(Source.CARD, CUSTOMER, successor);
         assertThat(cursorRow().get("lease_holder")).isNull();
@@ -101,12 +101,12 @@ class IngestionStoreIT extends SharedDatabaseContext {
         Instant later = NOW.plusSeconds(30);
 
         int inserted = store.storePage(Source.CARD, CUSTOMER, holder, Optional.empty(), "1:0",
-                List.of(transaction(Source.CARD, "C-1"), transaction(Source.CARD, "C-2")), later, later.plus(LEASE));
+                List.of(transaction(Source.CARD, "C-1"), transaction(Source.CARD, "C-2")), later, later.plus(LEASE)).inserted();
 
         assertThat(inserted).isEqualTo(2);
         assertThat(count("select count(*) from canonical_transaction")).isEqualTo(2);
         Map<String, Object> row = cursorRow();
-        assertThat(row.get("cursor")).isEqualTo("1:0");
+        assertThat(row).containsEntry("cursor", "1:0");
         assertThat(instant(row.get("locked_until"))).isEqualTo(later.plus(LEASE));
     }
 
@@ -125,17 +125,17 @@ class IngestionStoreIT extends SharedDatabaseContext {
                 .singleRow();
 
         assertThat(row.get("id")).isInstanceOf(UUID.class);
-        assertThat(row.get("source")).isEqualTo("CARD");
-        assertThat(row.get("source_txn_id")).isEqualTo("C-1");
-        assertThat(row.get("customer_id")).isEqualTo(CUSTOMER);
-        assertThat(row.get("amount")).isEqualTo(new BigDecimal("1234.5678"));
-        assertThat(row.get("currency")).isEqualTo("ZAR");
-        assertThat(row.get("direction")).isEqualTo("DEBIT");
+        assertThat(row).containsEntry("source", "CARD")
+                .containsEntry("source_txn_id", "C-1")
+                .containsEntry("customer_id", CUSTOMER)
+                .containsEntry("amount", new BigDecimal("1234.5678"))
+                .containsEntry("currency", "ZAR")
+                .containsEntry("direction", "DEBIT")
+                .containsEntry("description", "Synthetic purchase")
+                .containsEntry("mcc", "0742")
+                .containsEntry("masked_card_ref", "****1234");
         assertThat(instant(row.get("transacted_at")))
                 .isEqualTo(Instant.parse("2026-11-15T22:30:00Z"));
-        assertThat(row.get("description")).isEqualTo("Synthetic purchase");
-        assertThat(row.get("mcc")).isEqualTo("0742");
-        assertThat(row.get("masked_card_ref")).isEqualTo("****1234");
         assertThat(instant(row.get("ingested_at"))).isEqualTo(NOW);
     }
 
@@ -148,7 +148,7 @@ class IngestionStoreIT extends SharedDatabaseContext {
         UUID id = jdbc.sql("select id from canonical_transaction").query(UUID.class).single();
 
         int inserted = store.storePage(Source.CARD, CUSTOMER, holder, Optional.of("1:0"), "2:0",
-                List.of(transaction(Source.CARD, "C-1"), transaction(Source.CARD, "C-1")), NOW, NOW.plus(LEASE));
+                List.of(transaction(Source.CARD, "C-1"), transaction(Source.CARD, "C-1")), NOW, NOW.plus(LEASE)).inserted();
 
         assertThat(inserted).isZero();
         assertThat(jdbc.sql("select id from canonical_transaction").query(UUID.class).list()).containsExactly(id);
@@ -173,8 +173,11 @@ class IngestionStoreIT extends SharedDatabaseContext {
         UUID holder = UUID.randomUUID();
         claim(holder, NOW);
 
-        assertThatThrownBy(() -> store.storePage(Source.CARD, CUSTOMER, holder, Optional.of("not-the-cursor"), "1:0",
-                        List.of(transaction(Source.CARD, "C-1")), NOW, NOW.plus(LEASE)))
+        Optional<String> stale = Optional.of("not-the-cursor");
+        List<CanonicalTransaction> page = List.of(transaction(Source.CARD, "C-1"));
+        Instant until = NOW.plus(LEASE);
+
+        assertThatThrownBy(() -> store.storePage(Source.CARD, CUSTOMER, holder, stale, "1:0", page, NOW, until))
                 .isInstanceOf(LeaseLostException.class);
 
         assertThat(count("select count(*) from canonical_transaction")).isZero();
@@ -187,8 +190,10 @@ class IngestionStoreIT extends SharedDatabaseContext {
         claim(crashed, NOW);
         claim(UUID.randomUUID(), NOW.plus(LEASE).plusSeconds(1));
 
-        assertThatThrownBy(() -> store.storePage(Source.CARD, CUSTOMER, crashed, Optional.empty(), "1:0",
-                        List.of(transaction(Source.CARD, "C-1")), NOW, NOW.plus(LEASE)))
+        List<CanonicalTransaction> page = List.of(transaction(Source.CARD, "C-1"));
+        Instant until = NOW.plus(LEASE);
+
+        assertThatThrownBy(() -> store.storePage(Source.CARD, CUSTOMER, crashed, Optional.empty(), "1:0", page, NOW, until))
                 .isInstanceOf(LeaseLostException.class);
 
         assertThat(count("select count(*) from canonical_transaction")).isZero();
@@ -200,10 +205,12 @@ class IngestionStoreIT extends SharedDatabaseContext {
         UUID holder = UUID.randomUUID();
         claim(holder, NOW);
 
-        try (FailingInsert ignored = FailingInsert.on(DATABASE, "C-2")) {
-            assertThatThrownBy(() -> store.storePage(Source.CARD, CUSTOMER, holder, Optional.empty(), "1:0",
-                            List.of(transaction(Source.CARD, "C-1"), transaction(Source.CARD, "C-2")),
-                            NOW, NOW.plus(LEASE)))
+        List<CanonicalTransaction> page = List.of(transaction(Source.CARD, "C-1"), transaction(Source.CARD, "C-2"));
+        Instant until = NOW.plus(LEASE);
+
+        try (var _ = FailingInsert.on(DATABASE, "C-2")) {
+            assertThatThrownBy(() -> store.storePage(Source.CARD, CUSTOMER, holder, Optional.empty(), "1:0", page, NOW,
+                            until))
                     .isInstanceOf(RuntimeException.class);
         }
 

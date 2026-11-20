@@ -89,3 +89,19 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-1-eft-and-bank-transfer-transactions-flow.md`
   summary: `IngestionPropertiesTest.yaml()` asserts a hand-copied map labelled "the defaults of `application.yaml`" and never reads the file, so a changed `txagg.ingestion.*` timeout default (e.g. `pos.response-timeout` 5s to 60s) ships untested.
   evidence: pre-existing from Epic 1 (card); Epic 2 extended it to EFT, cash-voucher and POS. Fix: load `application.yaml` via `YamlPropertySourceLoader` and bind from it.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-a-customer-requests-a-sync-and-follows-it.md`
+  summary: Start-up recovery fails every IN_PROGRESS sync, so a second ingestion instance would fail the first one's live syncs.
+  evidence: JdbcSyncStore.failInProgress has no owner filter; only one instance runs today (compose).
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-a-customer-requests-a-sync-and-follows-it.md`
+  summary: A sync source whose end cannot be written (DB outage) stays IN_PROGRESS until the service restarts; no max-age sweep exists.
+  evidence: SyncWorkers.run logs and returns on a RuntimeException from RunSyncSource; RequestSync's dispatch-failure endSource can also throw after the job row is committed.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-a-customer-requests-a-sync-and-follows-it.md`
+  summary: POST /syncs has no per-customer dedup, rate limit or concurrency cap.
+  evidence: each request creates rows and one virtual thread per source; concurrent syncs of one customer contend for the cursor and may TIMEOUT.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-a-customer-requests-a-sync-and-follows-it.md`
+  summary: sync_job and sync_source_status have no retention.
+  evidence: V4__sync.sql keeps rows indefinitely; no clean-up job.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-a-customer-requests-a-sync-and-follows-it.md`
+  summary: A database failure inside a sync unit is reported to the customer as SOURCE_UNAVAILABLE.
+  evidence: SourceFailureReasons maps any non-timeout, non-rejected cause to SOURCE_UNAVAILABLE; a distinct code would change the API contract.

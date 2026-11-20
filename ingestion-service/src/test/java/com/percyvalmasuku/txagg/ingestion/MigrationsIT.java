@@ -24,7 +24,8 @@ import tools.jackson.databind.json.JsonMapper;
 class MigrationsIT {
 
     private static final List<String> TABLES =
-            List.of("canonical_transaction", "customer_registry", "flyway_schema_history", "outbox", "source_cursor");
+            List.of("canonical_transaction", "customer_registry", "flyway_schema_history", "outbox", "source_cursor",
+                    "sync_job", "sync_source_status");
 
     private static ConfigurableApplicationContext start(IngestionDatabase database, String... profiles) {
         return new SpringApplicationBuilder(IngestionServiceApplication.class)
@@ -135,7 +136,7 @@ class MigrationsIT {
                     .singleElement().asString().endsWith("(id) WHERE ((published_at IS NULL) AND (failed_at IS NULL))");
             assertThat(database.asAdmin("select version from ingestion.flyway_schema_history"
                             + " where version is not null order by installed_rank"))
-                    .containsExactly("1", "2", "3");
+                    .containsExactly("1", "2", "3", "4");
         }
     }
 
@@ -144,6 +145,8 @@ class MigrationsIT {
         IngestionDatabase database = IngestionDatabase.fresh();
         Map<String, Object> beforeOutbox = new HashMap<>(database.properties());
         beforeOutbox.put("spring.flyway.target", "1");
+        // No sync table yet: nothing to fail at start-up.
+        beforeOutbox.put("txagg.sync.recovery.enabled", false);
         try (var _ = new SpringApplicationBuilder(IngestionServiceApplication.class)
                 .web(WebApplicationType.NONE)
                 .run(IngestionDatabase.arguments(beforeOutbox))) {
@@ -196,6 +199,38 @@ class MigrationsIT {
         try (ConfigurableApplicationContext context = start(database)) {
             assertThat(context.getBean(IngestionStore.class).registeredCustomers())
                     .containsExactlyInAnyOrderElementsOf(fixtureIds());
+        }
+    }
+
+    @Test
+    void theSyncMigrationCreatesTheTwoSyncTablesAndNoOther() throws Exception {
+        IngestionDatabase database = IngestionDatabase.fresh();
+        Map<String, Object> beforeSync = new HashMap<>(database.properties());
+        beforeSync.put("spring.flyway.target", "3");
+        beforeSync.put("txagg.sync.recovery.enabled", false);
+        try (var _ = new SpringApplicationBuilder(IngestionServiceApplication.class)
+                .web(WebApplicationType.NONE)
+                .run(IngestionDatabase.arguments(beforeSync))) {
+            // A Story 2.5 database: everything before on-demand sync.
+        }
+        String tables = "select tablename from pg_tables where schemaname = 'ingestion' order by 1";
+        List<String> before = database.asAdmin(tables);
+
+        try (var _ = start(database)) {
+            List<String> added = new ArrayList<>(database.asAdmin(tables));
+            added.removeAll(before);
+            assertThat(added).containsExactly("sync_job", "sync_source_status");
+            assertThat(database.asAdmin("""
+                            select pg_get_constraintdef(c.oid) from pg_constraint c
+                              join pg_class t on t.oid = c.conrelid
+                              join pg_namespace n on n.oid = t.relnamespace
+                             where n.nspname = 'ingestion' and t.relname in ('sync_job', 'sync_source_status')
+                               and c.contype in ('p', 'f')
+                             order by t.relname, c.contype"""))
+                    .containsExactly(
+                            "PRIMARY KEY (id)",
+                            "FOREIGN KEY (sync_id) REFERENCES ingestion.sync_job(id)",
+                            "PRIMARY KEY (sync_id, source)");
         }
     }
 

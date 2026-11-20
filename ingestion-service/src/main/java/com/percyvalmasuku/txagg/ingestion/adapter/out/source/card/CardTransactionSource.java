@@ -123,8 +123,7 @@ public class CardTransactionSource implements TransactionSource, AutoCloseable {
                     })
                     .body(byte[].class);
         } catch (RestClientException e) {
-            // Its message names the URL; only the kind of failure is kept.
-            throw new IllegalStateException("the card source could not be read (" + e.getClass().getSimpleName() + ")");
+            throw SourceFailures.unreachable("the card source", e);
         }
         if (body == null || body.length == 0) {
             throw new NonTransientSourceException("the card source returned no body");

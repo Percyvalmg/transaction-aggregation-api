@@ -24,11 +24,12 @@ public interface IngestionStore {
      * from {@code expectedCursor} to {@code nextCursor} and extends the lease to {@code lockedUntil}.
      * A transaction already stored gets no outbox row.
      *
-     * @return how many transactions were inserted; the rest were already stored
+     * @return how many transactions were inserted (the rest were already stored) and the highest id
+     *     of the outbox rows written for them
      * @throws LeaseLostException when the cursor is no longer {@code expectedCursor} or the lease is
      *     no longer {@code leaseHolder}'s; nothing is stored then
      */
-    int storePage(
+    StoredPage storePage( // NOSONAR java:S107 one page write: each argument is a column or guard of it
             Source source,
             UUID customerId,
             UUID leaseHolder,

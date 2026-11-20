@@ -46,6 +46,8 @@ class FetchSourceForCustomerIT extends SharedDatabaseContext {
 
     private static final Instant START = Instant.parse("2026-11-16T10:00:00Z");
     private static final Duration LEASE = Duration.ofMinutes(2);
+    /** What the counts assertions leave out: the outbox id and the failure are checked on their own. */
+    private static final String[] COUNTS_ONLY = {"lastOutboxId", "failure"};
 
     @Autowired
     private IngestionStore store;
@@ -145,7 +147,7 @@ class FetchSourceForCustomerIT extends SharedDatabaseContext {
 
         UnitOutcome outcome = unit(fake).run(fake.source(), customer);
 
-        assertThat(outcome).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 2, 0, 1, 1));
+        assertThat(outcome).usingRecursiveComparison().ignoringFields(COUNTS_ONLY).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 2, 0, 1, 1));
         assertThat(stored(fake.source())).containsOnlyKeys(fake.source() + "-0", fake.source() + "-2");
         assertThat(cursor(fake.source())).isNotNull();
     }
@@ -166,7 +168,7 @@ class FetchSourceForCustomerIT extends SharedDatabaseContext {
             assertThat(again.duplicates()).isEqualTo(7);
         }
 
-        assertThat(first).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 7, 0, 0, 3));
+        assertThat(first).usingRecursiveComparison().ignoringFields(COUNTS_ONLY).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 7, 0, 0, 3));
         assertThat(afterFirst).containsOnlyKeys(ids(fake.source(), 0, 7));
         assertThat(stored(fake.source())).isEqualTo(afterFirst);
         assertThat(count("select count(*) from canonical_transaction")).isEqualTo(7);
@@ -214,7 +216,7 @@ class FetchSourceForCustomerIT extends SharedDatabaseContext {
 
         UnitOutcome outcome = unit(fake).run(fake.source(), customer);
 
-        assertThat(outcome).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 2, 0, 1, 1));
+        assertThat(outcome).usingRecursiveComparison().ignoringFields(COUNTS_ONLY).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 2, 0, 1, 1));
         assertThat(stored(fake.source())).containsOnlyKeys(fake.source() + "-0", fake.source() + "-2");
         assertThat(cursor(fake.source())).isNotNull();
 
@@ -271,7 +273,7 @@ class FetchSourceForCustomerIT extends SharedDatabaseContext {
             outcome = unit(fake).run(fake.source(), customer);
         }
 
-        assertThat(outcome).isEqualTo(new UnitOutcome(UnitOutcome.Status.FAILED, 0, 0, 0, 0));
+        assertThat(outcome).usingRecursiveComparison().ignoringFields(COUNTS_ONLY).isEqualTo(new UnitOutcome(UnitOutcome.Status.FAILED, 0, 0, 0, 0));
         assertThat(count("select count(*) from canonical_transaction")).isZero();
         assertThat(cursor(fake.source())).isNull();
         assertThat(count("select count(*) from source_cursor where locked_until is null")).isEqualTo(1);
@@ -291,7 +293,7 @@ class FetchSourceForCustomerIT extends SharedDatabaseContext {
         UnitOutcome outcome = unit(fake).run(fake.source(), customer);
         String afterFirstPage = cursor(fake.source());
 
-        assertThat(outcome).isEqualTo(new UnitOutcome(UnitOutcome.Status.FAILED, 3, 0, 0, 1));
+        assertThat(outcome).usingRecursiveComparison().ignoringFields(COUNTS_ONLY).isEqualTo(new UnitOutcome(UnitOutcome.Status.FAILED, 3, 0, 0, 1));
         assertThat(afterFirstPage).isNotNull();
         assertThat(count("select count(*) from source_cursor where locked_until is null")).isEqualTo(1);
 

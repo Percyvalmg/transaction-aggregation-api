@@ -2,6 +2,7 @@ package com.percyvalmasuku.txagg.ingestion.adapter.out.persistence;
 
 import com.percyvalmasuku.txagg.ingestion.application.IngestionStore;
 import com.percyvalmasuku.txagg.ingestion.application.LeaseLostException;
+import com.percyvalmasuku.txagg.ingestion.application.StoredPage;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalTransaction;
 import com.percyvalmasuku.txagg.ingestion.domain.Source;
 import java.sql.Types;
@@ -24,6 +25,19 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @Repository
 public class JdbcIngestionStore implements IngestionStore {
+
+    private static final String SOURCE = "source";
+    private static final String CUSTOMER_ID = "customerId";
+    private static final String LEASE_HOLDER = "leaseHolder";
+
+    /** Moves the cursor of a page, only for the unit holding it at the position it read from. */
+    private static final String ADVANCE_CURSOR = """
+            update source_cursor
+               set cursor = :nextCursor, locked_until = :lockedUntil
+             where source = :source and customer_id = :customerId
+               and lease_holder = :leaseHolder
+               and cursor is not distinct from :expectedCursor
+            """;
 
     private final JdbcClient jdbc;
     private final TransactionTemplate transaction;
@@ -51,8 +65,8 @@ public class JdbcIngestionStore implements IngestionStore {
                         values (:source, :customerId)
                         on conflict do nothing
                         """)
-                .param("source", source.name())
-                .param("customerId", customerId)
+                .param(SOURCE, source.name())
+                .param(CUSTOMER_ID, customerId)
                 .update();
         // One conditional update: of two units racing, PostgreSQL lets exactly one match.
         return jdbc.sql("""
@@ -63,16 +77,16 @@ public class JdbcIngestionStore implements IngestionStore {
                         returning cursor
                         """)
                 .param("lockedUntil", utc(lockedUntil))
-                .param("leaseHolder", leaseHolder)
-                .param("source", source.name())
-                .param("customerId", customerId)
+                .param(LEASE_HOLDER, leaseHolder)
+                .param(SOURCE, source.name())
+                .param(CUSTOMER_ID, customerId)
                 .param("now", utc(now))
                 .query((rs, row) -> new ClaimedCursor(Optional.ofNullable(rs.getString("cursor"))))
                 .optional();
     }
 
     @Override
-    public int storePage(
+    public StoredPage storePage(
             Source source,
             UUID customerId,
             UUID leaseHolder,
@@ -82,23 +96,22 @@ public class JdbcIngestionStore implements IngestionStore {
             Instant ingestedAt,
             Instant lockedUntil) {
         String trace = traceparent.get();
-        Integer inserted = transaction.execute(status -> {
+        return transaction.execute(status -> {
             int count = 0;
+            long lastOutboxId = 0;
             for (CanonicalTransaction row : transactions) {
-                count += insert(row, ingestedAt, trace);
+                Optional<Long> outboxId = insert(row, ingestedAt, trace);
+                if (outboxId.isPresent()) {
+                    count++;
+                    lastOutboxId = Math.max(lastOutboxId, outboxId.get());
+                }
             }
-            int advanced = jdbc.sql("""
-                            update source_cursor
-                               set cursor = :nextCursor, locked_until = :lockedUntil
-                             where source = :source and customer_id = :customerId
-                               and lease_holder = :leaseHolder
-                               and cursor is not distinct from :expectedCursor
-                            """)
+            int advanced = jdbc.sql(ADVANCE_CURSOR)
                     .param("nextCursor", nextCursor)
                     .param("lockedUntil", utc(lockedUntil))
-                    .param("source", source.name())
-                    .param("customerId", customerId)
-                    .param("leaseHolder", leaseHolder)
+                    .param(SOURCE, source.name())
+                    .param(CUSTOMER_ID, customerId)
+                    .param(LEASE_HOLDER, leaseHolder)
                     .param("expectedCursor", expectedCursor.orElse(null), Types.VARCHAR)
                     .update();
             if (advanced != 1) {
@@ -106,18 +119,18 @@ public class JdbcIngestionStore implements IngestionStore {
                 throw new LeaseLostException("cursor of " + source + " for customer " + customerId
                         + " is no longer held by this unit at the expected position");
             }
-            return count;
+            return new StoredPage(count, lastOutboxId);
         });
-        return inserted == null ? 0 : inserted;
     }
 
     /**
      * Inserts the transaction unless stored, and its outbox row only when it was inserted: a
      * duplicate returns no id, so the second insert selects no row.
      *
-     * @return 1 when the transaction was inserted, 0 when it was already stored
+     * @return the id of the outbox row when the transaction was inserted; empty when it was already
+     *     stored
      */
-    private int insert(CanonicalTransaction row, Instant ingestedAt, String trace) {
+    private Optional<Long> insert(CanonicalTransaction row, Instant ingestedAt, String trace) {
         return jdbc.sql("""
                         with inserted as (
                             insert into canonical_transaction (
@@ -131,13 +144,14 @@ public class JdbcIngestionStore implements IngestionStore {
                         )
                         insert into outbox (event_id, transaction_id, occurred_at, traceparent)
                         select :eventId, inserted.id, :ingestedAt, :traceparent from inserted
+                        returning id
                         """)
                 .param("id", UUID.randomUUID())
                 .param("eventId", UUID.randomUUID())
                 .param("traceparent", trace, Types.VARCHAR)
-                .param("source", row.source().name())
+                .param(SOURCE, row.source().name())
                 .param("sourceTxnId", row.sourceTxnId())
-                .param("customerId", row.customerId())
+                .param(CUSTOMER_ID, row.customerId())
                 .param("amount", row.amount())
                 .param("currency", row.currency())
                 .param("direction", row.direction().name())
@@ -146,7 +160,8 @@ public class JdbcIngestionStore implements IngestionStore {
                 .param("mcc", row.mcc(), Types.CHAR)
                 .param("maskedCardRef", row.maskedCardRef(), Types.VARCHAR)
                 .param("ingestedAt", utc(ingestedAt))
-                .update();
+                .query(Long.class)
+                .optional();
     }
 
     @Override
@@ -157,9 +172,9 @@ public class JdbcIngestionStore implements IngestionStore {
                          where source = :source and customer_id = :customerId
                            and lease_holder = :leaseHolder
                         """)
-                .param("source", source.name())
-                .param("customerId", customerId)
-                .param("leaseHolder", leaseHolder)
+                .param(SOURCE, source.name())
+                .param(CUSTOMER_ID, customerId)
+                .param(LEASE_HOLDER, leaseHolder)
                 .update();
     }
 

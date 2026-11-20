@@ -68,7 +68,12 @@ final class IngestionDatabase {
                 Map.entry("management.otlp.metrics.export.enabled", false),
                 Map.entry("management.tracing.export.otlp.enabled", false),
                 Map.entry("logging.level.org.apache.kafka", "OFF"),
+                // Only satisfy the placeholders: the key set is fetched when a token arrives.
+                Map.entry("txagg.auth.jwk-set-uri", "http://localhost:9/unused/jwks"),
+                Map.entry("txagg.auth.issuer-uri", "https://issuer.example.invalid/realms/unused"),
                 Map.entry("txagg.ingestion.scheduler.enabled", false),
+                // Checked once at start-up, then not for an hour: a test drives sync completion itself.
+                Map.entry("txagg.sync.completion-check-interval", "1h"),
                 Map.entry("txagg.outbox.relay.enabled", false));
     }
 

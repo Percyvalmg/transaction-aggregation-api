@@ -31,6 +31,8 @@ class FetchSourceForCustomerTest {
     private static final UUID CUSTOMER = UUID.fromString("00000000-0000-4000-8000-0000000000aa");
     private static final Instant START = Instant.parse("2026-11-16T10:00:00Z");
     private static final Duration LEASE = Duration.ofMinutes(2);
+    /** What the counts assertions leave out: the outbox id and the failure are checked on their own. */
+    private static final String[] COUNTS_ONLY = {"lastOutboxId", "failure"};
 
     private final InMemoryIngestionStore store = new InMemoryIngestionStore();
     private final MutableClock clock = new MutableClock(START);
@@ -56,7 +58,9 @@ class FetchSourceForCustomerTest {
 
         UnitOutcome outcome = useCase(fake).run(fake.source(), CUSTOMER);
 
-        assertThat(outcome).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 5, 0, 0, 3));
+        assertThat(outcome).usingRecursiveComparison().ignoringFields(COUNTS_ONLY).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 5, 0, 0, 3));
+        assertThat(outcome.lastOutboxId()).as("highest outbox id of the committed pages").isEqualTo(5);
+        assertThat(outcome.failureCause()).isEmpty();
         assertThat(store.transactions()).extracting(CanonicalTransaction::sourceTxnId)
                 .containsExactly(IntStream.range(0, 5).mapToObj(i -> fake.source() + "-" + i).toArray(String[]::new));
         assertThat(fake.fetches()).isEqualTo(4);
@@ -85,7 +89,7 @@ class FetchSourceForCustomerTest {
 
         UnitOutcome outcome = useCase(fake).run(Source.CARD, CUSTOMER);
 
-        assertThat(outcome).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 0, 0, 0, 0));
+        assertThat(outcome).usingRecursiveComparison().ignoringFields(COUNTS_ONLY).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 0, 0, 0, 0));
         assertThat(store.transactions()).isEmpty();
         assertThat(store.cursor(Source.CARD, CUSTOMER)).isEqualTo(new InMemoryIngestionStore.Cursor(null, null, null));
     }
@@ -98,7 +102,9 @@ class FetchSourceForCustomerTest {
 
         UnitOutcome outcome = useCase(fake).run(Source.CARD, CUSTOMER);
 
-        assertThat(outcome).isEqualTo(new UnitOutcome(UnitOutcome.Status.FAILED, 2, 0, 0, 1));
+        assertThat(outcome).usingRecursiveComparison().ignoringFields(COUNTS_ONLY).isEqualTo(new UnitOutcome(UnitOutcome.Status.FAILED, 2, 0, 0, 1));
+        assertThat(outcome.lastOutboxId()).as("the page committed before the failure").isEqualTo(2);
+        assertThat(outcome.failureCause()).as("the fetch's exception").isPresent();
         assertThat(store.transactions()).hasSize(2);
         assertThat(store.cursor(Source.CARD, CUSTOMER)).isEqualTo(new InMemoryIngestionStore.Cursor("1:0", null, null));
         assertThat(store.releases()).isEqualTo(1);
@@ -130,7 +136,7 @@ class FetchSourceForCustomerTest {
 
         UnitOutcome outcome = useCase(fake).run(Source.CARD, CUSTOMER);
 
-        assertThat(outcome).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 2, 0, 3, 2));
+        assertThat(outcome).usingRecursiveComparison().ignoringFields(COUNTS_ONLY).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 2, 0, 3, 2));
         assertThat(store.transactions()).extracting(CanonicalTransaction::sourceTxnId).containsExactly("C-1", "C-5");
         assertThat(store.cursor(Source.CARD, CUSTOMER).cursor()).isEqualTo("1:2");
     }
@@ -144,7 +150,7 @@ class FetchSourceForCustomerTest {
 
         UnitOutcome outcome = useCase(fake).run(Source.CARD, CUSTOMER);
 
-        assertThat(outcome).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 0, 0, 2, 1));
+        assertThat(outcome).usingRecursiveComparison().ignoringFields(COUNTS_ONLY).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 0, 0, 2, 1));
         assertThat(store.cursor(Source.CARD, CUSTOMER).cursor()).isEqualTo("1:0");
     }
 
@@ -157,7 +163,7 @@ class FetchSourceForCustomerTest {
 
         UnitOutcome outcome = useCase(fake).run(Source.CARD, CUSTOMER);
 
-        assertThat(outcome).isEqualTo(new UnitOutcome(UnitOutcome.Status.NOT_CLAIMED, 0, 0, 0, 0));
+        assertThat(outcome).usingRecursiveComparison().ignoringFields(COUNTS_ONLY).isEqualTo(new UnitOutcome(UnitOutcome.Status.NOT_CLAIMED, 0, 0, 0, 0));
         assertThat(fake.fetches()).isZero();
         assertThat(store.releases()).as("not claimed, so nothing to release").isZero();
         assertThat(store.cursor(Source.CARD, CUSTOMER).leaseHolder()).isEqualTo(other);
@@ -187,7 +193,7 @@ class FetchSourceForCustomerTest {
 
         UnitOutcome outcome = unit.run(Source.CARD, CUSTOMER);
 
-        assertThat(outcome).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 0, 3, 0, 2));
+        assertThat(outcome).usingRecursiveComparison().ignoringFields(COUNTS_ONLY).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 0, 3, 0, 2));
         assertThat(store.transactions()).hasSize(3);
         // Ingested counts rows newly stored, not records accepted: the re-fetched pages count nothing.
         assertThat(metrics.calls().subList(3, metrics.calls().size())).containsExactly(
@@ -250,7 +256,7 @@ class FetchSourceForCustomerTest {
 
         UnitOutcome outcome = useCase(fake).run(Source.CARD, CUSTOMER);
 
-        assertThat(outcome).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 3, 0, 0, 2));
+        assertThat(outcome).usingRecursiveComparison().ignoringFields(COUNTS_ONLY).isEqualTo(new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 3, 0, 0, 2));
         assertThat(store.releases()).isEqualTo(1);
     }
 
@@ -262,7 +268,7 @@ class FetchSourceForCustomerTest {
 
         UnitOutcome outcome = useCase(fake).run(Source.CARD, CUSTOMER);
 
-        assertThat(outcome).isEqualTo(new UnitOutcome(UnitOutcome.Status.FAILED, 0, 0, 0, 0));
+        assertThat(outcome).usingRecursiveComparison().ignoringFields(COUNTS_ONLY).isEqualTo(new UnitOutcome(UnitOutcome.Status.FAILED, 0, 0, 0, 0));
         assertThat(fake.fetches()).isZero();
         assertThat(store.releases()).isZero();
     }

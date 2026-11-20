@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.NonTransientSourceException;
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.SourceTimeoutException;
 import com.percyvalmasuku.txagg.ingestion.application.SourcePage;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalCandidate;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalTransaction;
@@ -372,7 +373,7 @@ class CardTransactionSourceTest {
 
         long started = System.nanoTime();
         assertThatThrownBy(() -> source.fetchPage(CUSTOMER, Optional.empty()))
-                .isInstanceOf(RuntimeException.class)
+                .isInstanceOf(SourceTimeoutException.class)
                 .isNotInstanceOf(NonTransientSourceException.class)
                 .hasMessageNotContaining("127.0.0.1")
                 .hasMessageNotContaining(CUSTOMER.toString());

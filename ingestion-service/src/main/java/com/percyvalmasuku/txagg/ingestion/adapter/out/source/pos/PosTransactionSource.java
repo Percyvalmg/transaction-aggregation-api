@@ -135,8 +135,7 @@ public class PosTransactionSource implements TransactionSource, AutoCloseable {
                     })
                     .body(byte[].class);
         } catch (RestClientException e) {
-            // Its message names the URL; only the kind of failure is kept.
-            throw new IllegalStateException("the POS source could not be read (" + e.getClass().getSimpleName() + ")");
+            throw SourceFailures.unreachable("the POS source", e);
         }
         if (body == null || body.length == 0) {
             throw new NonTransientSourceException("the POS source returned no body");
