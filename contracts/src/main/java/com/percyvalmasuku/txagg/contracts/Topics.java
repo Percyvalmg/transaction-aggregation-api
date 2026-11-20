@@ -9,5 +9,8 @@ public final class Topics {
     /** {@code TransactionIngested} events, produced only by ingestion-service's outbox relay. */
     public static final String TRANSACTION_INGESTED = "txagg.transaction.ingested.v1";
 
+    /** {@code TransactionCategorised} events, produced only by categoriser-service. */
+    public static final String TRANSACTION_CATEGORISED = "txagg.transaction.categorised.v1";
+
     private Topics() {}
 }
