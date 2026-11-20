@@ -2,7 +2,7 @@
 title: 'Story 4.1: A customer retrieves their cash flow'
 type: 'feature'
 created: '2026-11-20'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 'f4fa8d25fcd62575b01ee91949ad2ca35bb74921'
 review_loop_iteration: 0
@@ -60,12 +60,12 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `V5__daily_rollup.sql` -- table, backfill
-- [ ] domain rollup + period classes, unit tests
-- [ ] port, `ApplyTransition`, `JdbcDailyRollupStore`, config, arch rule
-- [ ] `CashFlowQuery`, controller, views
-- [ ] ITs: reconciliation, migration, API
-- [ ] OpenAPI regenerate, README section
+- [x] `V5__daily_rollup.sql` -- table, backfill
+- [x] domain rollup + period classes, unit tests
+- [x] port, `ApplyTransition`, `JdbcDailyRollupStore`, config, arch rule
+- [x] `CashFlowQuery`, controller, views
+- [x] ITs: reconciliation, migration, API
+- [x] OpenAPI regenerate, README section
 
 **Acceptance Criteria:**
 - Given any generated sequence of ingested/categorised events with redeliveries in any order (also applied concurrently), when applied, then every `daily_rollup` row equals the sum over `read_transaction` for its key and no key is missing.
@@ -109,5 +109,5 @@ context:
 ## Verification
 
 **Commands:**
-- `./mvnw -pl query-api -am verify` -- BUILD SUCCESS
-- `scripts/sonar-check.sh` -- 0 issues
+- `./mvnw -pl query-api -am verify` -- BUILD SUCCESS (contracts 31, query-api unit 244, IT 165)
+- `scripts/sonar-check.sh` -- 0 issues, 0 hotspots on 43 changed files; new-code duplication 1.4%
