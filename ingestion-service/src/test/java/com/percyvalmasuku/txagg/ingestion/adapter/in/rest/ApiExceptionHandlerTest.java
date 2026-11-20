@@ -1,8 +1,11 @@
 package com.percyvalmasuku.txagg.ingestion.adapter.in.rest;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.percyvalmasuku.txagg.ingestion.application.SyncCoolingDownException;
 import java.net.URI;
+import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -10,6 +13,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.QueryTimeoutException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -79,6 +83,23 @@ class ApiExceptionHandlerTest {
                 ProblemCode.SERVICE_UNAVAILABLE);
         assertFixedProblem(handler.unexpected(new QueryTimeoutException("slow"), request),
                 ProblemCode.SERVICE_UNAVAILABLE);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"PT49.8S, 50", "PT50S, 50", "PT0.001S, 1", "PT59.000000001S, 60"})
+    void insideTheCooldownTheAnswerIsTooManyRequestsWithRetryAfterInWholeSecondsRoundedUp(
+            Duration remaining, String retryAfter) {
+        ResponseEntity<Object> response = handler.coolingDown(new SyncCoolingDownException(remaining), request);
+
+        assertFixedProblem(response, ProblemCode.TOO_MANY_REQUESTS);
+        assertThat(response.getStatusCode().value()).isEqualTo(429);
+        assertThat(response.getHeaders().get(HttpHeaders.RETRY_AFTER)).containsExactly(retryAfter);
+    }
+
+    @Test
+    void aCooldownThatHasRunOutCannotBeReported() {
+        assertThatThrownBy(() -> new SyncCoolingDownException(Duration.ZERO))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     private static void assertFixedProblem(ResponseEntity<Object> response, ProblemCode code) {

@@ -101,6 +101,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-1-a-customer-requests-a-sync-and-follows-it.md`
   summary: POST /syncs has no per-customer dedup, rate limit or concurrency cap.
   evidence: each request creates rows and one virtual thread per source; concurrent syncs of one customer contend for the cursor and may TIMEOUT.
+  status: closed by Story 6.2 (2026-11-20): one sync in flight per customer (unique partial index `sync_job_one_in_flight_ux`, V5) and a `txagg.sync.cooldown` (default 60s) answered with 429 and Retry-After. No global cap on concurrent syncs across customers.
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-1-a-customer-requests-a-sync-and-follows-it.md`
   summary: sync_job and sync_source_status have no retention.
   evidence: V4__sync.sql keeps rows indefinitely; no clean-up job.
@@ -128,3 +129,15 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-3-every-ingested-transaction-gets-a-categorised-event.md`
   summary: No metric or alert for dead-lettered records, retry attempts or a partition held by a permanent produce failure (such as an incompatible categorised schema on auto-register), so a stalled categoriser is visible only in logs (medium).
   evidence: Only `txagg.categoriser.categorised` (tag `strategy`) counts successes; `DefaultErrorHandler` logs each retry. Belongs with Epic 7 observability (Story 7.1), tags limited to AD-14's allowed fields.
+
+## Deferred from: code review of story 6.2 (2026-11-20)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-one-sync-at-a-time-with-a-cooldown.md`
+  summary: The cooldown compares one instance's `Clock` (the request's `now`) with `completed_at` written from another instance's `Clock`, so clock skew between instances shortens or lengthens the cooldown and can make `Retry-After` exceed `txagg.sync.cooldown` (medium).
+  evidence: `RequestSync` passes `now.minus(cooldown)`; `CompleteSyncs` writes `completed_at` from its own clock. One ingestion instance today; fix with the database's `now()` in the admission statement, or cap the wait at the cooldown.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-one-sync-at-a-time-with-a-cooldown.md`
+  summary: V5 assumes no Story 6.1 instance writes during or after the migration; a still-running 6.1 instance can insert a second in-flight sync (between V5's statements, failing the index build, or later, getting a DuplicateKeyException and a 500) (medium).
+  evidence: Single instance and stop-then-start deploys today; a rolling deploy needs a table lock in V5 or a documented "stop old instances first".
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-one-sync-at-a-time-with-a-cooldown.md`
+  summary: The `too-many-requests` (429) problem type is served by ingestion-service but not yet listed in `docs/problem-types.md` (low).
+  evidence: query-api's `ProblemTypesDocTest` requires the doc to equal query-api's enum exactly; Story 6.3 makes the doc cover both services and must add the row and relax that test to the union.

@@ -38,7 +38,7 @@ class SyncStoreIT extends SharedDatabaseContext {
 
     private Sync created() {
         Sync sync = Sync.requested(UUID.randomUUID(), customer, REQUESTED, ALL);
-        store.create(sync);
+        assertThat(store.create(sync, REQUESTED)).isTrue();
         return sync;
     }
 
@@ -159,10 +159,10 @@ class SyncStoreIT extends SharedDatabaseContext {
 
     @Test
     void failingInProgressSyncsFailsTheirUnfinishedSourcesWithoutAReasonAndLeavesEndedOnesAlone() {
-        Sync running = created();
         Sync ended = created();
-        store.endSource(running.id(), Source.CARD, SourceSyncStatus.DONE, null, 3);
         store.end(ended.id(), SyncStatus.FAILED, REQUESTED.plusSeconds(1));
+        Sync running = created();
+        store.endSource(running.id(), Source.CARD, SourceSyncStatus.DONE, null, 3);
         Instant restart = REQUESTED.plusSeconds(60);
 
         assertThat(store.failInProgress(restart)).isOne();

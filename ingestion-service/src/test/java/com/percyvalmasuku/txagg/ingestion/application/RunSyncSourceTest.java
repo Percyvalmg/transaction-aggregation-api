@@ -46,7 +46,7 @@ class RunSyncSourceTest {
     @BeforeEach
     void aSyncOfTheCustomer() {
         sync = Sync.requested(UUID.randomUUID(), CUSTOMER, START, List.of(Source.CARD));
-        syncs.create(sync);
+        syncs.put(sync);
     }
 
     @AfterEach
@@ -106,7 +106,7 @@ class RunSyncSourceTest {
     void aUnitThatThrowsIsFailedWithTheReasonOfWhatItThrew() {
         // POS has no adapter: the unit refuses it by throwing.
         Sync posSync = Sync.requested(UUID.randomUUID(), CUSTOMER, START, List.of(Source.POS));
-        syncs.create(posSync);
+        syncs.put(posSync);
 
         runner().run(posSync.id(), CUSTOMER, Source.POS);
 

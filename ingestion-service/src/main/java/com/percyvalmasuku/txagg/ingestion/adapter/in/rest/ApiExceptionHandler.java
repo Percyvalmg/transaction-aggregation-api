@@ -1,6 +1,7 @@
 package com.percyvalmasuku.txagg.ingestion.adapter.in.rest;
 
 import com.percyvalmasuku.txagg.ingestion.application.CustomerNotRegisteredException;
+import com.percyvalmasuku.txagg.ingestion.application.SyncCoolingDownException;
 import jakarta.servlet.http.HttpServletResponse;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -39,6 +40,14 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(CustomerNotRegisteredException.class)
     ResponseEntity<Object> notRegistered(CustomerNotRegisteredException ex, WebRequest request) {
         return problem(ProblemCode.FORBIDDEN, HttpHeaders.EMPTY, request);
+    }
+
+    /** Inside the cooldown (FR12, AD-11): {@code Retry-After} says when to ask again, in whole seconds. */
+    @ExceptionHandler(SyncCoolingDownException.class)
+    ResponseEntity<Object> coolingDown(SyncCoolingDownException ex, WebRequest request) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(HttpHeaders.RETRY_AFTER, Long.toString(ex.retryAfterSeconds()));
+        return problem(ProblemCode.TOO_MANY_REQUESTS, headers, request);
     }
 
     /** An unknown id and another customer's id are answered alike (FR32). */

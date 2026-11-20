@@ -71,6 +71,9 @@ txagg:
     # Time between two checks for syncs whose sources have ended and whose rows are published
     # (TXAGG_SYNC_COMPLETION_CHECK_INTERVAL).
     completion-check-interval: 1s
+    # After a sync ends COMPLETE or PARTIAL, the customer's next request within this time is refused
+    # with 429 and Retry-After; a FAILED sync starts none; 0s turns it off (TXAGG_SYNC_COOLDOWN).
+    cooldown: 60s
     recovery:
       # At start-up, syncs a previous run left in progress are failed, so no customer stays blocked;
       # only a test that migrates to a version before the sync tables switches it off.
