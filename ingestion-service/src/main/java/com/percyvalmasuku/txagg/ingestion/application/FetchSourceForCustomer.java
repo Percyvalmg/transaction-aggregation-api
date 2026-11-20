@@ -83,7 +83,7 @@ public class FetchSourceForCustomer {
             // Nothing was claimed, so there is nothing to release.
             logFailure(source, customerId, e);
             metrics.unitFailed(source, e);
-            return new Counts().outcome(UnitOutcome.Status.FAILED);
+            return new Counts().failed(e);
         }
         if (claim.isEmpty()) {
             return UnitOutcome.notClaimed();
@@ -104,9 +104,11 @@ public class FetchSourceForCustomer {
                 }
                 List<CanonicalTransaction> accepted = normalise(page, source, customerId, counts);
                 Instant pageTime = clock.instant();
-                int inserted = store.storePage(
+                StoredPage stored = store.storePage(
                         source, customerId, leaseHolder, cursor, next, accepted, pageTime, pageTime.plus(lease));
+                int inserted = stored.inserted();
                 counts.stored += inserted;
+                counts.lastOutboxId = Math.max(counts.lastOutboxId, stored.lastOutboxId());
                 counts.duplicates += accepted.size() - inserted;
                 counts.pages++;
                 // Counted only once the page is committed, so a failed page is never counted.
@@ -116,7 +118,7 @@ public class FetchSourceForCustomer {
         } catch (RuntimeException e) {
             logFailure(source, customerId, e);
             metrics.unitFailed(source, e);
-            return counts.outcome(UnitOutcome.Status.FAILED);
+            return counts.failed(e);
         } finally {
             release(source, customerId, leaseHolder);
         }
@@ -168,9 +170,15 @@ public class FetchSourceForCustomer {
         int duplicates;
         int rejected;
         int pages;
+        long lastOutboxId;
 
         UnitOutcome outcome(UnitOutcome.Status status) {
-            return new UnitOutcome(status, stored, duplicates, rejected, pages);
+            return new UnitOutcome(status, stored, duplicates, rejected, pages, lastOutboxId, null);
+        }
+
+        UnitOutcome failed(RuntimeException cause) {
+            return new UnitOutcome(
+                    UnitOutcome.Status.FAILED, stored, duplicates, rejected, pages, lastOutboxId, cause);
         }
     }
 }

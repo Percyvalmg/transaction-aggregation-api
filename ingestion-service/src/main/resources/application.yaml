@@ -29,11 +29,52 @@ spring:
   task:
     scheduling:
       pool:
-        # Only the outbox relay runs on Spring Boot's scheduler. Poll rounds run on the poll
-        # scheduler's own threads, one per source, so a slow round never holds back publishing.
-        size: 1
+        # The outbox relay and the sync completion check run on Spring Boot's scheduler, one thread
+        # each, so a relay batch waiting for acknowledgements never holds back the check. Poll rounds
+        # run on the poll scheduler's own threads and sync sources on virtual threads of their own.
+        size: 2
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # AD-10, as on query-api: keys are fetched from Keycloak inside the network
+          # (TXAGG_AUTH_JWK_SET_URI); the issuer is the address clients outside compose use
+          # (TXAGG_AUTH_ISSUER_URI), compared as a string and never contacted.
+          jwk-set-uri: ${txagg.auth.jwk-set-uri}
+          issuer-uri: ${txagg.auth.issuer-uri}
+          audiences: txagg-api
+  mvc:
+    # ADR 0013, as on query-api: the version travels in a request header; none means 1.
+    apiversion:
+      use:
+        header: API-Version
+      default: 1
+      supported: 1
+    problemdetails:
+      enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
 
 txagg:
+  # The zone whose offset the API shows times at (TXAGG_BUSINESS_ZONE).
+  business-zone: Africa/Johannesburg
+  sync:
+    # Longest wait for the cursor of a source another unit holds; past it the source fails with
+    # TIMEOUT (TXAGG_SYNC_SOURCE_WAIT).
+    source-wait: 30s
+    # Time between two attempts to claim a cursor another unit holds (TXAGG_SYNC_CLAIM_RETRY_INTERVAL).
+    claim-retry-interval: 1s
+    # Time between two checks for syncs whose sources have ended and whose rows are published
+    # (TXAGG_SYNC_COMPLETION_CHECK_INTERVAL).
+    completion-check-interval: 1s
+    recovery:
+      # At start-up, syncs a previous run left in progress are failed, so no customer stays blocked;
+      # only a test that migrates to a version before the sync tables switches it off.
+      enabled: true
   kafka:
     # The ingested topic, declared by this service, its sole producer (TXAGG_KAFKA_PARTITIONS,
     # TXAGG_KAFKA_REPLICATION_FACTOR).

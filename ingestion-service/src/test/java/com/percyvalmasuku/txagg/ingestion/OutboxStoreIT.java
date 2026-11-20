@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.percyvalmasuku.txagg.ingestion.application.FetchSourceForCustomer;
 import com.percyvalmasuku.txagg.ingestion.application.IngestionStore;
+import com.percyvalmasuku.txagg.ingestion.application.StoredPage;
 import com.percyvalmasuku.txagg.ingestion.application.UnitOutcome;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.MutableClock;
 import com.percyvalmasuku.txagg.ingestion.application.fakes.PageNumberCardSource;
@@ -59,7 +60,7 @@ class OutboxStoreIT extends SharedDatabaseContext {
 
     private int storePage(UUID holder, Optional<String> from, String to, String... ids) {
         List<CanonicalTransaction> page = Arrays.stream(ids).map(this::transaction).toList();
-        return store.storePage(Source.CARD, customer, holder, from, to, page, NOW, NOW.plus(LEASE));
+        return store.storePage(Source.CARD, customer, holder, from, to, page, NOW, NOW.plus(LEASE)).inserted();
     }
 
     private List<Map<String, Object>> outbox() {
@@ -74,6 +75,21 @@ class OutboxStoreIT extends SharedDatabaseContext {
                 .query(String.class)
                 .optional()
                 .orElse(null);
+    }
+
+    @Test
+    void aStoredPageNamesItsHighestOutboxIdAndAPageOfDuplicatesNamesNone() {
+        UUID holder = claim();
+        List<CanonicalTransaction> page = Arrays.stream(new String[] {"C-1", "C-2"}).map(this::transaction).toList();
+
+        StoredPage first = store.storePage(Source.CARD, customer, holder, Optional.empty(), "1:0", page, NOW,
+                NOW.plus(LEASE));
+        StoredPage again = store.storePage(Source.CARD, customer, holder, Optional.of("1:0"), "2:0", page, NOW,
+                NOW.plus(LEASE));
+
+        long highest = jdbc.sql("select max(id) from outbox").query(Long.class).single();
+        assertThat(first).isEqualTo(new StoredPage(2, highest));
+        assertThat(again).isEqualTo(new StoredPage(0, 0));
     }
 
     @Test
