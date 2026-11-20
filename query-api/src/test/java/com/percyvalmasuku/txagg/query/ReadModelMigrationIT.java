@@ -21,8 +21,9 @@ import org.springframework.context.ConfigurableApplicationContext;
 
 /**
  * The read-model migrations of Stories 1.6 and 1.7, run by the service itself as the {@code query} role on the
- * compose image with the shared init script: {@code read_transaction} and nothing else, with the
- * constraints of the ingestion store mirrored, and the list index. Kafka is not used: its address only satisfies the
+ * compose image with the shared init script: {@code read_transaction} with the constraints of the
+ * ingestion store mirrored, and the list index. Beside it only the taxonomy tables of Story 3.1,
+ * whose content {@code TaxonomyMigrationIT} checks. Kafka is not used: its address only satisfies the
  * placeholder, nothing is declared and the listener does not start.
  */
 class ReadModelMigrationIT {
@@ -57,12 +58,12 @@ class ReadModelMigrationIT {
     }
 
     @Test
-    void createsOnlyReadTransactionBesideTheFlywayHistory() throws Exception {
+    void createsOnlyTheReadModelAndTheTaxonomyBesideTheFlywayHistory() throws Exception {
         List<String> tables = DATABASE.asAdmin(
                 "select table_name from information_schema.tables where table_schema = 'query' order by 1");
 
-        assertThat(tables).containsExactly("flyway_schema_history", "read_transaction");
-        assertThat(DATABASE.asAdmin("select tableowner from pg_tables where tablename = 'read_transaction'"))
+        assertThat(tables).containsExactly("category", "category_group", "flyway_schema_history", "read_transaction");
+        assertThat(DATABASE.asAdmin("select distinct tableowner from pg_tables where schemaname = 'query'"))
                 .containsExactly("query");
     }
 
@@ -113,10 +114,10 @@ class ReadModelMigrationIT {
     }
 
     @Test
-    void migrationsAreTheReadModelThenTheListIndex() throws Exception {
-        assertThat(DATABASE.asAdmin("select version || ' ' || description from query.flyway_schema_history"
-                        + " where success order by installed_rank"))
-                .containsExactly("1 read model", "2 transaction list index");
+    void migrationsAreTheReadModelTheListIndexAndTheTaxonomy() throws Exception {
+        assertThat(DATABASE.asAdmin("select coalesce(version, 'R') || ' ' || description"
+                        + " from query.flyway_schema_history where success order by installed_rank"))
+                .containsExactly("1 read model", "2 transaction list index", "3 taxonomy", "R taxonomy");
     }
 
     @Test

@@ -31,7 +31,8 @@ public class OpenApiConfig {
 
     static final String BEARER = "bearer";
     static final String PROBLEM = "Problem";
-    private static final Set<String> RESPONSE_SCHEMAS = Set.of("TransactionPage", "TransactionView", "CategoryView");
+    private static final Set<String> RESPONSE_SCHEMAS = Set.of("TransactionPage", "TransactionView", "CategoryView",
+            "TaxonomyView", "TaxonomyGroupView", "TaxonomyCategoryView");
     private static final String PROBLEM_REF = "#/components/schemas/" + PROBLEM;
 
     /** The refusals every operation can answer, besides its own success. */
@@ -53,9 +54,9 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("Transaction Aggregation query-api")
                         .version("1")
-                        .description("A customer's own transactions. Version through the API-Version request "
-                                + "header (absent means 1). Errors are RFC 9457 problem details whose type is "
-                                + "urn:txagg:problem:<code>, listed in docs/problem-types.md."))
+                        .description("A customer's own transactions, and the category taxonomy. Version through "
+                                + "the API-Version request header (absent means 1). Errors are RFC 9457 problem "
+                                + "details whose type is urn:txagg:problem:<code>, listed in docs/problem-types.md."))
                 .servers(List.of(new Server().url("http://localhost:8080").description("docker compose")))
                 .components(new Components().addSecuritySchemes(BEARER, new SecurityScheme()
                         .type(SecurityScheme.Type.HTTP)

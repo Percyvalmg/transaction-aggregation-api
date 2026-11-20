@@ -2,7 +2,7 @@
   "openapi" : "3.1.0",
   "info" : {
     "title" : "Transaction Aggregation query-api",
-    "description" : "A customer's own transactions. Version through the API-Version request header (absent means 1). Errors are RFC 9457 problem details whose type is urn:txagg:problem:<code>, listed in docs/problem-types.md.",
+    "description" : "A customer's own transactions, and the category taxonomy. Version through the API-Version request header (absent means 1). Errors are RFC 9457 problem details whose type is urn:txagg:problem:<code>, listed in docs/problem-types.md.",
     "version" : "1"
   },
   "servers" : [ {
@@ -54,6 +54,94 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/TransactionPage"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "invalid-parameter, unsupported-api-version or bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "unauthenticated: no valid bearer token",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "forbidden: the token has no customer_id claim holding a lower-case UUID",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "406" : {
+            "description" : "not-acceptable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "internal-error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "service-unavailable: the database or the token key set is out of reach; retry later",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/categories" : {
+      "get" : {
+        "tags" : [ "Categories" ],
+        "summary" : "List the category taxonomy",
+        "description" : "Every category group with its categories, in display order. Codes are stable and are what transactions carry; only TRANSFERS is excluded from spend totals, and UNCATEGORISED means that no rule matched.",
+        "operationId" : "listCategories",
+        "parameters" : [ {
+          "name" : "API-Version",
+          "in" : "header",
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "1" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TaxonomyView"
                 }
               }
             }
@@ -210,6 +298,55 @@
           }
         },
         "required" : [ "amount", "categorisationStatus", "category", "currency", "description", "direction", "group", "id", "maskedCardRef", "source", "transactedAt" ]
+      },
+      "TaxonomyCategoryView" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "example" : "RENT_AND_PREMISES"
+          },
+          "name" : {
+            "type" : "string",
+            "example" : "Rent & premises"
+          },
+          "excludedFromSpend" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "code", "excludedFromSpend", "name" ]
+      },
+      "TaxonomyGroupView" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "example" : "OPERATING"
+          },
+          "name" : {
+            "type" : "string",
+            "example" : "Operating"
+          },
+          "categories" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TaxonomyCategoryView"
+            }
+          }
+        },
+        "required" : [ "categories", "code", "name" ]
+      },
+      "TaxonomyView" : {
+        "type" : "object",
+        "properties" : {
+          "groups" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TaxonomyGroupView"
+            }
+          }
+        },
+        "required" : [ "groups" ]
       },
       "Problem" : {
         "type" : "object",

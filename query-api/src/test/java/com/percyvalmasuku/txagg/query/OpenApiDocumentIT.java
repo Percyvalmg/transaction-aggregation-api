@@ -64,6 +64,9 @@ class OpenApiDocumentIT {
                                 && parameter.get("name").asString().equals("API-Version")))
                 .as("API-Version header parameter")
                 .isTrue();
+        assertThat(description.at("/paths/~1categories/get").isMissingNode())
+                .as("GET /categories documented")
+                .isFalse();
         assertThat(description.at("/components/securitySchemes/bearer/scheme").asString()).isEqualTo("bearer");
         assertThat(description.at("/components/securitySchemes/bearer/type").asString()).isEqualTo("http");
         assertThat(description.at("/security/0").has("bearer")).as("bearer required globally").isTrue();
