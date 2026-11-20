@@ -208,6 +208,123 @@
           }
         }
       }
+    },
+    "/aggregates/cash-flow" : {
+      "get" : {
+        "tags" : [ "Aggregates" ],
+        "summary" : "Get my cash flow",
+        "description" : "Money in (credits), money out (debits) and net (in minus out) per period, one block per currency with no conversion. Every transaction counts, whatever its status or category, including those awaiting categorisation and transfers. Days are business dates in the business zone (Africa/Johannesburg by default); every period of the range is listed, those without transactions at zero, and a period cut by the range carries its actual start and end.",
+        "operationId" : "getCashFlow",
+        "parameters" : [ {
+          "name" : "from",
+          "in" : "query",
+          "description" : "First business date, inclusive (ISO date).",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "example" : "2026-11-01"
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "description" : "Last business date, inclusive (ISO date); not before from, and at most 366 days counted inclusively.",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "example" : "2026-11-30"
+        }, {
+          "name" : "granularity",
+          "in" : "query",
+          "description" : "Period length: a day, an ISO week (Monday to Sunday) or a calendar month.",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "day", "week", "month" ]
+          }
+        }, {
+          "name" : "API-Version",
+          "in" : "header",
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "1" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CashFlowView"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "invalid-parameter, unsupported-api-version or bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "unauthenticated: no valid bearer token",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "forbidden: the token has no customer_id claim holding a lower-case UUID",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "406" : {
+            "description" : "not-acceptable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "internal-error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "service-unavailable: the database or the token key set is out of reach; retry later",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components" : {
@@ -348,6 +465,98 @@
           }
         },
         "required" : [ "groups" ]
+      },
+      "CashFlowView" : {
+        "type" : "object",
+        "properties" : {
+          "from" : {
+            "type" : "string",
+            "format" : "date",
+            "example" : "2026-11-01"
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date",
+            "example" : "2026-11-30"
+          },
+          "granularity" : {
+            "type" : "string",
+            "enum" : [ "day", "week", "month" ]
+          },
+          "currencies" : {
+            "type" : "array",
+            "description" : "One block per currency with a transaction in the range, by currency code; amounts of different currencies are never added together. Empty when there is none.",
+            "items" : {
+              "$ref" : "#/components/schemas/CurrencyCashFlowView"
+            }
+          }
+        },
+        "required" : [ "currencies", "from", "granularity", "to" ]
+      },
+      "CurrencyCashFlowView" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string",
+            "example" : "ZAR"
+          },
+          "inflow" : {
+            "type" : "string",
+            "format" : "decimal",
+            "description" : "Credits in the range.",
+            "example" : "1500.00"
+          },
+          "outflow" : {
+            "type" : "string",
+            "format" : "decimal",
+            "description" : "Debits in the range.",
+            "example" : "1830.25"
+          },
+          "net" : {
+            "type" : "string",
+            "format" : "decimal",
+            "description" : "Inflow minus outflow; negative when more went out than came in.",
+            "example" : "-330.25"
+          },
+          "periods" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PeriodCashFlowView"
+            }
+          }
+        },
+        "required" : [ "currency", "inflow", "net", "outflow", "periods" ]
+      },
+      "PeriodCashFlowView" : {
+        "type" : "object",
+        "properties" : {
+          "start" : {
+            "type" : "string",
+            "format" : "date",
+            "example" : "2026-11-02"
+          },
+          "end" : {
+            "type" : "string",
+            "format" : "date",
+            "example" : "2026-11-08"
+          },
+          "inflow" : {
+            "type" : "string",
+            "format" : "decimal",
+            "example" : "250.00"
+          },
+          "outflow" : {
+            "type" : "string",
+            "format" : "decimal",
+            "example" : "0.00"
+          },
+          "net" : {
+            "type" : "string",
+            "format" : "decimal",
+            "example" : "250.00"
+          }
+        },
+        "required" : [ "end", "inflow", "net", "outflow", "start" ]
       },
       "Problem" : {
         "type" : "object",

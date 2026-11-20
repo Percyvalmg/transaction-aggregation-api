@@ -185,6 +185,7 @@ class ArchitectureTest {
         assertThat(violations)
                 .anyMatch(violation("adapter.in.kafka.ListenerWritesReadModel", "application.ReadModelStore.update"))
                 .anyMatch(violation("adapter.in.kafka.ListenerWritesReadModel", "application.ReadModelStore.insert"))
+                .anyMatch(violation("adapter.in.kafka.ListenerWritesRollups", "application.DailyRollupStore.add"))
                 .noneMatch(mentions("application.SomeUseCase"))
                 .noneMatch(mentions("adapter.out.persistence.SomeReadModelStore"))
                 .noneMatch(mentions("adapter.in.kafka.ListenerLocksReadModel"));

@@ -151,3 +151,15 @@
   summary: query-api's dead letters keep their record's partition, so a categorised (or ingested) topic with more partitions than `TXAGG_KAFKA_PARTITIONS` gives the DLT makes the dead-letter send fail and the poison record redeliver forever (medium).
   evidence: `ReadModelConfig.deadLetterPartition` pins `consumed.partition()`; the categorised topic is declared by categoriser-service from its own setting. Same pre-existing pattern in categoriser-service; `.env.example` only documents "keep equal". Fix: a start-up check of source vs DLT partition counts, or an unpinned partition when out of range, in both services.
 
+
+## Deferred from: code review of story 4.1 (2026-11-20)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-1-a-customer-retrieves-their-cash-flow.md`
+  summary: A rolling upgrade leaves an instance on the pre-V5 code writing `read_transaction` without rollups after V5 commits; those rows have no rollup, and a later loss on them fails with `IllegalStateException` and is retried forever, holding the partition (medium).
+  evidence: V5 locks `read_transaction` only during its own copy; single instance and stop-then-start deploys today. Fix with a documented "stop old instances first" or a start-up/scheduled reconciliation using the `RollupReconciliationIT` mismatch query.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-1-a-customer-retrieves-their-cash-flow.md`
+  summary: A rollup that disagrees with the read model (drift, a manual edit) makes every later transition of that transaction fail and retry without limit, with no metric or alert (medium).
+  evidence: `JdbcDailyRollupStore.lose` throws on a missing row and the check refuses a negative amount; `ListenerFailures` retries any non-poison failure. Belongs with the Epic 7 held-partition metric item.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-1-a-customer-retrieves-their-cash-flow.md`
+  summary: `docs/problem-types.md` still lists only `limit` and `cursor` under `invalid-parameter`; it should add a missing, malformed, out-of-years, reversed or longer-than-366-days `from`/`to` and an unknown `granularity` (low).
+  evidence: The doc was owned by Story 6.3 during this parallel run; `ProblemTypesDocTest` checks codes only, so nothing fails.

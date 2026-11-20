@@ -3,6 +3,7 @@ package com.percyvalmasuku.txagg.query.config;
 import com.percyvalmasuku.txagg.contracts.Topics;
 import com.percyvalmasuku.txagg.query.adapter.in.kafka.ReadModelListener;
 import com.percyvalmasuku.txagg.query.application.ApplyTransition;
+import com.percyvalmasuku.txagg.query.application.DailyRollupStore;
 import com.percyvalmasuku.txagg.query.application.ReadModelStore;
 import java.time.Duration;
 import java.time.ZoneId;
@@ -64,8 +65,9 @@ public class ReadModelConfig {
     }
 
     @Bean
-    ApplyTransition applyTransition(ReadModelStore store, PlatformTransactionManager transactionManager) {
-        return new ApplyTransition(store, new TransactionTemplate(transactionManager));
+    ApplyTransition applyTransition(
+            ReadModelStore store, DailyRollupStore rollups, PlatformTransactionManager transactionManager) {
+        return new ApplyTransition(store, rollups, new TransactionTemplate(transactionManager));
     }
 
     @Bean
