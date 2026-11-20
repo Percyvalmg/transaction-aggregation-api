@@ -54,12 +54,12 @@ development_status:
   2-5-an-operator-sees-outcomes-per-source-and-isolation-is-proven: done
   epic-2-retrospective: optional
 
-  epic-3: in-progress
+  epic-3: done
   3-1-a-customer-can-read-the-taxonomy: done
   3-2-rules-decide-a-category-for-any-transaction: done
-  3-3-every-ingested-transaction-gets-a-categorised-event: in-progress
-  3-4-a-customer-sees-categories-on-their-transactions: backlog
-  3-5-a-categoriser-outage-delays-categories-not-visibility: backlog
+  3-3-every-ingested-transaction-gets-a-categorised-event: done
+  3-4-a-customer-sees-categories-on-their-transactions: done
+  3-5-a-categoriser-outage-delays-categories-not-visibility: done
   epic-3-retrospective: optional
 
   epic-4: backlog
@@ -78,7 +78,7 @@ development_status:
 
   epic-6: in-progress
   6-1-a-customer-requests-a-sync-and-follows-it: done
-  6-2-one-sync-at-a-time-with-a-cooldown: backlog
+  6-2-one-sync-at-a-time-with-a-cooldown: done
   6-3-sync-is-proven-end-to-end-with-one-token-for-two-services: backlog
   epic-6-retrospective: optional
 
