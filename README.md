@@ -52,6 +52,18 @@ port **8080**.
    again for a new one. `demo-salon` and `demo-courier` are the other demo users, each seeing only
    their own transactions.
 
+   To fetch one of them, pass its `id`; the answer has the same shape as an item of the list:
+
+   ```sh
+   ID=$(curl -s "http://localhost:8080/transactions?limit=1" -H "Authorization: Bearer $TOKEN" \
+     | sed -nE 's/.*"id":"([0-9a-f-]+)".*/\1/p')
+   [ -n "$ID" ] || echo "No transaction yet: wait for the first poll, or run step 2 again for a new token"
+   curl -i "http://localhost:8080/transactions/$ID" -H "Authorization: Bearer $TOKEN"
+   ```
+
+   Another customer's id answers `404`, exactly as an id nobody has; an id that is not a UUID
+   answers `400`.
+
 4. Read the category taxonomy, the same for every customer: each group with its code and name, and
    its categories with code, name and `excludedFromSpend` (true only for `TRANSFERS`):
 
