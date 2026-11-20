@@ -92,8 +92,8 @@ public class TaxonomySeed implements JavaMigration {
     public void migrate(Context context) throws SQLException {
         Connection connection = context.getConnection();
         List<String> removed = new ArrayList<>();
-        try (PreparedStatement select = withFile(connection, REMOVED_CODES, 2);
-                ResultSet rows = select.executeQuery()) {
+        try (PreparedStatement select = connection.prepareStatement(REMOVED_CODES);
+                ResultSet rows = bindFile(select, 2).executeQuery()) {
             while (rows.next()) {
                 removed.add(rows.getString(1));
             }
@@ -103,17 +103,17 @@ public class TaxonomySeed implements JavaMigration {
                     "the taxonomy tables hold codes " + RESOURCE + " no longer has, and codes are never removed: "
                             + removed);
         }
-        try (PreparedStatement groups = withFile(connection, UPSERT_GROUPS, 1);
-                PreparedStatement categories = withFile(connection, UPSERT_CATEGORIES, 1)) {
+        try (PreparedStatement groups = connection.prepareStatement(UPSERT_GROUPS);
+                PreparedStatement categories = connection.prepareStatement(UPSERT_CATEGORIES)) {
             // Groups first: a category refers to its group.
-            if (groups.executeUpdate() == 0 || categories.executeUpdate() == 0) {
+            if (bindFile(groups, 1).executeUpdate() == 0 || bindFile(categories, 1).executeUpdate() == 0) {
                 throw new IllegalStateException(RESOURCE + " has no groups or no categories");
             }
         }
     }
 
-    private PreparedStatement withFile(Connection connection, String sql, int parameters) throws SQLException {
-        PreparedStatement statement = connection.prepareStatement(sql);
+    /** Binds the file to each of the statement's {@code parameters}. */
+    private PreparedStatement bindFile(PreparedStatement statement, int parameters) throws SQLException {
         for (int index = 1; index <= parameters; index++) {
             statement.setString(index, file);
         }

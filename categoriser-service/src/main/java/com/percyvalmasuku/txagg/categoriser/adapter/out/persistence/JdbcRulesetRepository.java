@@ -6,6 +6,7 @@ import com.percyvalmasuku.txagg.categoriser.domain.KeywordRule;
 import com.percyvalmasuku.txagg.categoriser.domain.Ruleset;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -25,6 +26,8 @@ public class JdbcRulesetRepository implements RulesetRepository {
             select category_code from mcc_mapping where category_code not in (select code from category)
             union
             select category_code from keyword_rule where category_code not in (select code from category)
+            union
+            select cast(:fallback as text) where cast(:fallback as text) not in (select code from category)
             order by 1""";
 
     private final JdbcClient jdbc;
@@ -36,11 +39,17 @@ public class JdbcRulesetRepository implements RulesetRepository {
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Ruleset current() {
-        List<String> dangling = jdbc.sql(DANGLING).query(String.class).list();
+        List<String> dangling = jdbc.sql(DANGLING)
+                .param("fallback", CategoryCode.UNCATEGORISED.value())
+                .query(String.class)
+                .list();
         if (!dangling.isEmpty()) {
-            throw new IllegalStateException("rules name categories the taxonomy does not have: " + dangling);
+            throw new IllegalStateException(
+                    "rules or the fallback name categories the taxonomy does not have: " + dangling);
         }
-        int version = jdbc.sql("select version from ruleset_version").query(Integer.class).single();
+        int version = Objects.requireNonNull(
+                jdbc.sql("select version from ruleset_version").query(Integer.class).single(),
+                "ruleset_version has no version");
         Map<String, CategoryCode> mccMapping = jdbc.sql("select mcc, category_code from mcc_mapping")
                 .query((rs, row) -> Map.entry(rs.getString("mcc"), new CategoryCode(rs.getString("category_code"))))
                 .list()

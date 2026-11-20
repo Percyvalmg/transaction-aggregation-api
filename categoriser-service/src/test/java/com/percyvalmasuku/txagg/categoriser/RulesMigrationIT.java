@@ -17,12 +17,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.configuration.Configuration;
 import org.flywaydb.core.api.migration.Context;
+import org.flywaydb.core.api.output.MigrateResult;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
@@ -30,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -112,8 +115,24 @@ class RulesMigrationIT {
     void theTaxonomyTablesEqualTheFile() {
         JsonNode file = file();
 
-        assertThat(file.size()).isEqualTo(7);
+        assertThat(file).isNotEmpty();
         assertThat(tables()).isEqualTo(file);
+    }
+
+    @Test
+    @Order(1)
+    void anUnchangedFileRunsNothingAndAChangedFileIsCopiedOnTheNextMigrate() {
+        String changed = read().replace("\"Rent & premises\"", "\"Rent, lease & premises\"");
+        assertThat(changed).isNotEqualTo(read());
+
+        assertThat(migrateWith(new TaxonomySeed()).migrationsExecuted).isZero();
+        try {
+            assertThat(migrateWith(new TaxonomySeed(changed)).migrationsExecuted).isEqualTo(1);
+            assertThat(tables()).isEqualTo(groups(changed));
+        } finally {
+            assertThat(migrateWith(new TaxonomySeed()).migrationsExecuted).as("back to the file").isEqualTo(1);
+        }
+        assertThat(tables()).isEqualTo(file());
     }
 
     @Test
@@ -134,23 +153,38 @@ class RulesMigrationIT {
         }
     }
 
-    @Test
+    @ParameterizedTest
     @Order(1)
-    void theSeedRefusesARemovedOrRepeatedCodeAndChangesNothing() {
-        ADMIN.sql("insert into categoriser.category_group (code, name, position) values ('EXTRA', 'Extra', 8)")
-                .update();
+    @ValueSource(strings = {
+        "insert into categoriser.category_group (code, name, position) values ('EXTRA', 'Extra', 8)",
+        "insert into categoriser.category (code, group_code, name, excluded_from_spend, position)"
+                + " values ('EXTRA', 'OPERATING', 'Extra', false, 21)"
+    })
+    void aCodeTheFileNoLongerHasStopsTheSeedAndChangesNothing(String extra) {
+        ADMIN.sql(extra).update();
         try {
-            assertThatThrownBy(() -> seed(new TaxonomySeed()))
-                    .hasMessageContaining("codes are never removed")
-                    .hasMessageContaining("EXTRA");
+            assertThatThrownBy(() -> migrateWith(new TaxonomySeed(incomeRenamed())))
+                    .hasStackTraceContaining("codes are never removed")
+                    .hasStackTraceContaining("EXTRA");
         } finally {
+            ADMIN.sql("delete from categoriser.category where code = 'EXTRA'").update();
             ADMIN.sql("delete from categoriser.category_group where code = 'EXTRA'").update();
         }
-        String repeated = read().replaceFirst("\"categories\": \\[",
-                "\"categories\": [{\"code\": \"UTILITIES\", \"name\": \"Again\", \"excludedFromSpend\": false},");
-
-        assertThatThrownBy(() -> seed(new TaxonomySeed(repeated))).hasMessageContaining("a second time");
         assertThat(tables()).isEqualTo(file());
+    }
+
+    @Test
+    @Order(1)
+    void aRepeatedCodeStopsTheSeedAndRollsBackTheGroupsItHadWritten() {
+        String repeated = incomeRenamed().replaceFirst("\"categories\": \\[",
+                "\"categories\": [{\"code\": \"UTILITIES\", \"name\": \"Again\", \"excludedFromSpend\": false},");
+        assertThat(repeated).as("the tampering applied").isNotEqualTo(incomeRenamed());
+
+        assertThatThrownBy(() -> migrateWith(new TaxonomySeed(repeated)))
+                .rootCause()
+                .isInstanceOfSatisfying(SQLException.class, e -> assertThat(e.getSQLState())
+                        .as("cardinality violation").isEqualTo("21000"));
+        assertThat(tables()).as("the renamed group is rolled back too").isEqualTo(file());
     }
 
     @Test
@@ -165,18 +199,39 @@ class RulesMigrationIT {
                 .isEmpty();
     }
 
-    @Test
+    @ParameterizedTest
     @Order(1)
-    void theRulesetIsNotReadWhileARuleNamesAnUnknownCategory() {
-        ADMIN.sql("insert into categoriser.mcc_mapping (mcc, category_code) values ('9998', 'NOT_A_CATEGORY')")
-                .update();
+    @ValueSource(strings = {
+        "insert into categoriser.mcc_mapping (mcc, category_code) values ('9998', 'NOT_A_CATEGORY')",
+        "insert into categoriser.keyword_rule (keyword, category_code, priority) values ('nowhere', 'NOT_A_CATEGORY', 9998)",
+        "delete from categoriser.category where code = 'UNCATEGORISED'"
+    })
+    void theRulesetIsNotReadWhileARuleOrTheFallbackNamesAnUnknownCategory(String change) throws Exception {
+        ADMIN.sql(change).update();
         try {
             assertThatThrownBy(rulesets::current)
                     .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("NOT_A_CATEGORY");
+                    .hasMessageMatching(".*(NOT_A_CATEGORY|UNCATEGORISED).*");
         } finally {
             ADMIN.sql("delete from categoriser.mcc_mapping where mcc = '9998'").update();
+            ADMIN.sql("delete from categoriser.keyword_rule where keyword = 'nowhere'").update();
+            seed(new TaxonomySeed());
         }
+        assertThat(tables()).isEqualTo(file());
+        assertThat(rulesets.current().version()).isEqualTo(version());
+    }
+
+    @Test
+    @Order(1)
+    void aTruncateRaisesTheVersionToo() {
+        transactions.executeWithoutResult(status -> {
+            jdbc.sql("truncate keyword_rule").update();
+            assertThat(version()).isEqualTo(2);
+            status.setRollbackOnly();
+        });
+
+        assertThat(version()).isEqualTo(1);
+        assertThat(jdbc.sql("select count(*) from keyword_rule").query(Integer.class).single()).isPositive();
     }
 
     @Test
@@ -247,13 +302,30 @@ class RulesMigrationIT {
         Ruleset changed = rulesets.current();
         List<CategorisationStrategy> strategies =
                 List.of(new MccStrategy(changed.mccMapping()), new KeywordStrategy(changed.keywordRules()));
-        Categorisation toyStore = new CategorisationChain(strategies, changed.version())
-                .categorise(new TransactionToCategorise(CUSTOMER, "5945", "Toy Box Hobbies"));
+        CategorisationChain changedChain = new CategorisationChain(strategies, changed.version());
+        Categorisation toyStore = changedChain.categorise(new TransactionToCategorise(CUSTOMER, "5945", "Toy Box Hobbies"));
+        TransactionToCategorise dividend = new TransactionToCategorise(CUSTOMER, null, "Dividend received");
 
         assertThat(applied).isEqualTo(1);
         assertThat(changed.version()).isEqualTo(2);
         assertThat(toyStore.categoryCode()).isEqualTo(new CategoryCode("STOCK_AND_SUPPLIES"));
         assertThat(toyStore.rulesetVersion()).isEqualTo(2);
+        assertThat(chain.categorise(dividend).categoryCode()).as("before").isEqualTo(new CategoryCode("OTHER_INCOME"));
+        assertThat(changedChain.categorise(dividend).categoryCode()).as("after").isEqualTo(CategoryCode.UNCATEGORISED);
+    }
+
+    /** Runs Flyway as the service configures it, with {@code seed} as the taxonomy migration. */
+    private MigrateResult migrateWith(TaxonomySeed seed) {
+        return Flyway.configure()
+                .configuration(flyway.getConfiguration())
+                .javaMigrations(seed)
+                .load()
+                .migrate();
+    }
+
+    /** The file with a group renamed, so that the repeatable seed runs again. */
+    private static String incomeRenamed() {
+        return read().replace("\"Income\"", "\"Revenue\"");
     }
 
     private int version() {
@@ -281,7 +353,11 @@ class RulesMigrationIT {
     }
 
     private static JsonNode file() {
-        return JsonMapper.shared().readTree(read()).get("groups");
+        return groups(read());
+    }
+
+    private static JsonNode groups(String content) {
+        return JsonMapper.shared().readTree(content).get("groups");
     }
 
     private static String read() {

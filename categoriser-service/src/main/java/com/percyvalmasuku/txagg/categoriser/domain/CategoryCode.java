@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
  */
 public record CategoryCode(String value) {
 
-    static final Pattern UPPER_SNAKE = Pattern.compile("[A-Z][A-Z0-9]*(_[A-Z0-9]+)*");
+    static final Pattern UPPER_SNAKE = Pattern.compile("[A-Z][A-Z0-9]*+(?:_[A-Z0-9]++)*+");
 
     /** No rule matched: a real category, never "awaiting categorisation" (AD-7). */
     public static final CategoryCode UNCATEGORISED = new CategoryCode("UNCATEGORISED");

@@ -8,6 +8,8 @@ import com.percyvalmasuku.txagg.categoriser.domain.KeywordStrategy;
 import com.percyvalmasuku.txagg.categoriser.domain.MccStrategy;
 import com.percyvalmasuku.txagg.categoriser.domain.Ruleset;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -19,6 +21,8 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 public class CategorisationConfig {
 
+    private static final Logger LOG = LoggerFactory.getLogger(CategorisationConfig.class);
+
     /** Spring Boot hands this migration to Flyway with the SQL ones. */
     @Bean
     TaxonomySeed taxonomySeed() {
@@ -27,7 +31,10 @@ public class CategorisationConfig {
 
     @Bean
     Ruleset ruleset(RulesetRepository repository) {
-        return repository.current();
+        Ruleset ruleset = repository.current();
+        LOG.info("Ruleset version {} loaded: {} MCC mappings, {} keyword rules",
+                ruleset.version(), ruleset.mccMapping().size(), ruleset.keywordRules().size());
+        return ruleset;
     }
 
     @Bean

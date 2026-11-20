@@ -2,7 +2,7 @@
 title: 'Story 3.2: Rules decide a category for any transaction'
 type: 'feature'
 created: '2026-11-20'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 'b66385e0b0b49a9413ceb0bf0b6c3a124ec364cb'
 review_loop_iteration: 0
@@ -85,6 +85,28 @@ context:
 ## Spec Change Log
 
 ## Review Triage Log
+
+| # | Finding (layer) | Verdict | Evidence / route |
+|---|---|---|---|
+| 1 | Fallback `UNCATEGORISED` never checked against the taxonomy (blind) | medium | Verified: `DANGLING` covered rule tables only. Patched: `DANGLING` also requires `UNCATEGORISED`; IT case deletes it. |
+| 2 | Padded/malformed MCC skips keywords and falls back (blind, edge) | false | By AC: "an `mcc` that has no mapping" is `FALLBACK` and keywords are not consulted; ingestion stores `mcc` as `CHAR` from the card source; spec matrix row `742`. |
+| 3 | DB keyword check stricter than the matcher (blind) | low | Deliberate: stored keywords are lower-case alnum words so two rules cannot differ by case or punctuation. Rejected. |
+| 4 | Phrase keywords need exactly one space (blind) | low | Real for `own  account`; no mock or source sends it. Fix adds normalisation. Rejected. |
+| 5 | Running instances keep an old ruleset/version after a rules change (blind) | medium | Real by design (rules read at start-up; change = release). Patched start-up log of the loaded version; deferred (re-categorisation / reload is an open spine question). |
+| 6 | Seed checksum ignores seed SQL changes (blind) | low | Same as query-api's accepted pattern; a seed change without file change is rare. Rejected. |
+| 7 | "Changes nothing" not observed: autocommit helper (blind, edge, gap) | medium | Verified. Patched: repeated-code and removed-code cases now run through Flyway with a renamed group; asserts the group rename is rolled back. |
+| 8 | Repeated-code test asserts PG message text and fragile replaceFirst (blind) | low | Patched: asserts SQLState `21000` and that the tampering applied. |
+| 9 | `@AfterEach` version reset hides side effects; version==1 trivially true (blind) | low | Isolation by design; the trigger is asserted directly. Rejected. |
+| 10 | V900 dividend deletion unchecked (blind) | low | Patched: dividend before/after assertion. |
+| 11 | No metrics/logs of fallback outcomes or loaded version (blind) | medium | Version log patched; outcome metrics deferred (Epic 7 observability, alongside Story 3.3 logging rules). |
+| 12 | Group count hard-coded to 7 (blind) | low | Patched: `isNotEmpty()`; structural equality covers the rest. |
+| 13 | No Flyway re-run on a changed file / unchanged start (gap) | medium | Patched: `anUnchangedFileRunsNothingAndAChangedFileIsCopiedOnTheNextMigrate`. |
+| 14 | Removed-code guard tested for groups only (gap) | medium | Patched: parameterised over group and category. |
+| 15 | Dangling refusal tested for mcc only (gap) | medium | Patched: keyword_rule and fallback cases. |
+| 16 | Truncate triggers untested (gap) | low | Patched (cheap): truncate inside a rolled-back transaction raises to 2. |
+| 17 | Plug-in strategy returning null Optional -> NPE (edge) | low | A contract violation fails loudly; no strategy can reach it. Rejected. |
+| 18 | Group with empty `categories` accepted by the seed (edge) | low | `contracts` `TaxonomyFileTest` guards the file. Rejected. |
+| 19 | Sonar: S2259 nullable `single()`, S2095 statement leak, S5998 regex (sonar-check) | medium | Patched: `optional().orElseThrow`, statements in try-with-resources, possessive regex. |
 
 ## Design Notes
 
