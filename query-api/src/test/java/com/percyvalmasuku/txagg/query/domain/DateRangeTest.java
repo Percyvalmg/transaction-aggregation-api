@@ -60,11 +60,13 @@ class DateRangeTest {
     void theWeekAcrossTheEndOfAYearIsOnePeriodAndNoDayIsMissedOrRepeated() {
         List<Period> weeks = range("2026-12-21", "2027-01-10").periods(Granularity.WEEK);
 
-        assertThat(weeks).containsExactly(
-                period("2026-12-21", "2026-12-27"),
-                period("2026-12-28", "2027-01-03"),
-                period("2027-01-04", "2027-01-10"));
-        assertThat(weeks).allMatch(week -> week.start().getDayOfWeek() == DayOfWeek.MONDAY);
+        assertThat(weeks)
+                .containsExactly(
+                        period("2026-12-21", "2026-12-27"),
+                        period("2026-12-28", "2027-01-03"),
+                        period("2027-01-04", "2027-01-10"))
+                .extracting(week -> week.start().getDayOfWeek())
+                .containsOnly(DayOfWeek.MONDAY);
     }
 
     @Test

@@ -53,7 +53,7 @@ public class AggregatesController {
                             schema = @Schema(type = "string", allowableValues = {"day", "week", "month"}))
                     @RequestParam(AggregateParameters.GRANULARITY) String granularity) {
         DateRange range = AggregateParameters.range(from, to);
-        Granularity periods = AggregateParameters.granularity(granularity);
+        Granularity periods = AggregateParameters.granularityOf(granularity);
         return CashFlowView.of(range, periods,
                 CashFlow.of(range, periods, cashFlow.dailyTotals(CurrentCustomer.of(jwt), range)));
     }

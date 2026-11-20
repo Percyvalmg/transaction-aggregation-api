@@ -41,7 +41,7 @@ final class AggregateParameters {
     }
 
     /** {@code day}, {@code week} or {@code month}, in lower case. */
-    static Granularity granularity(String value) {
+    static Granularity granularityOf(String value) {
         for (Granularity granularity : Granularity.values()) {
             if (granularity.name().toLowerCase(Locale.ROOT).equals(value)) {
                 return granularity;
