@@ -101,8 +101,9 @@ class ReadModelMigrationIT {
                 .containsExactly("transaction_id");
         assertThat(DATABASE.asAdmin("select indexname from pg_indexes where schemaname = 'query'"
                         + " and tablename = 'read_transaction' order by 1"))
-                .as("the primary key and the list index of Story 1.7, nothing else")
-                .containsExactly("read_transaction_customer_list_idx", "read_transaction_pkey");
+                .as("the primary key, the list index of Story 1.7 and the filter indexes of Story 5.2, nothing else")
+                .containsExactly("read_transaction_customer_business_date_idx", "read_transaction_customer_category_idx",
+                        "read_transaction_customer_list_idx", "read_transaction_pkey");
     }
 
     @Test
@@ -114,11 +115,23 @@ class ReadModelMigrationIT {
     }
 
     @Test
-    void migrationsAreTheReadModelTheListIndexTheTaxonomyAndItsReference() throws Exception {
+    void filterIndexesAreLedByTheCustomerAndTheCategoryOneIsInKeysetOrder() throws Exception {
+        assertThat(DATABASE.asAdmin("select indexdef from pg_indexes where schemaname = 'query'"
+                        + " and indexname = 'read_transaction_customer_business_date_idx'"))
+                .singleElement(InstanceOfAssertFactories.STRING)
+                .endsWith("USING btree (customer_id, business_date)");
+        assertThat(DATABASE.asAdmin("select indexdef from pg_indexes where schemaname = 'query'"
+                        + " and indexname = 'read_transaction_customer_category_idx'"))
+                .singleElement(InstanceOfAssertFactories.STRING)
+                .endsWith("USING btree (customer_id, category_code, transacted_at DESC, transaction_id DESC)");
+    }
+
+    @Test
+    void migrationsAreTheReadModelTheListIndexTheTaxonomyTheFilterIndexesAndItsReference() throws Exception {
         assertThat(DATABASE.asAdmin("select coalesce(version, 'R') || ' ' || description"
                         + " from query.flyway_schema_history where success order by installed_rank"))
                 .containsExactly("1 read model", "2 transaction list index", "3 taxonomy", "4 categorised read model",
-                        "R taxonomy");
+                        "7 transaction filter indexes", "R taxonomy");
     }
 
     @Test

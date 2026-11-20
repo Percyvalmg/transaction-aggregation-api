@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -16,6 +17,9 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class Problems {
 
+    /** The member naming the refused query parameter of an invalid-parameter problem. */
+    public static final String PARAMETER = "parameter";
+
     private Problems() {}
 
     /** The problem of {@code code}, for MVC to render as {@code application/problem+json}. */
@@ -23,6 +27,18 @@ public final class Problems {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(code.status(), code.detail());
         problem.setType(URI.create(code.type()));
         problem.setTitle(code.title());
+        return problem;
+    }
+
+    /**
+     * The problem of {@code code} with a {@code parameter} member naming the refused query parameter
+     * (as the API defines it, never a value sent), or without one when {@code parameter} is null.
+     */
+    public static ProblemDetail of(ProblemCode code, @Nullable String parameter) {
+        ProblemDetail problem = of(code);
+        if (parameter != null) {
+            problem.setProperty(PARAMETER, parameter);
+        }
         return problem;
     }
 

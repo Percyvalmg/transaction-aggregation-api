@@ -35,7 +35,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(InvalidParameterException.class)
     ResponseEntity<Object> invalidParameter(InvalidParameterException ex, WebRequest request) {
-        return problem(ProblemCode.INVALID_PARAMETER, HttpHeaders.EMPTY, request);
+        return problem(ProblemCode.INVALID_PARAMETER, ex.parameter(), HttpHeaders.EMPTY, request);
     }
 
     /** Anything else is a failure of the service; security exceptions go back to Spring Security. */
@@ -48,7 +48,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             throw unauthenticated;
         }
         logFailure(ex);
-        return problem(codeForUnexpected(ex), HttpHeaders.EMPTY, request);
+        return problem(codeForUnexpected(ex), null, HttpHeaders.EMPTY, request);
     }
 
     /** A database out of reach is an outage the client may retry, not a failure of the service. */
@@ -66,7 +66,21 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         if (code.status().is5xxServerError()) {
             logFailure(ex);
         }
-        return problem(code, headers, request);
+        return problem(code, code == ProblemCode.INVALID_PARAMETER ? parameterOf(ex) : null, headers, request);
+    }
+
+    /**
+     * The name of the query parameter Spring refused, as the controller declares it: never a value
+     * sent. Null when Spring does not say which.
+     */
+    static @Nullable String parameterOf(Exception ex) {
+        if (ex instanceof TypeMismatchException mismatch) {
+            return mismatch.getPropertyName();
+        }
+        if (ex instanceof MissingServletRequestParameterException missing) {
+            return missing.getParameterName();
+        }
+        return null;
     }
 
     static ProblemCode codeFor(Exception ex, HttpStatusCode statusCode) {
@@ -82,14 +96,14 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     private static @Nullable ResponseEntity<Object> problem(
-            ProblemCode code, HttpHeaders headers, WebRequest request) {
+            ProblemCode code, @Nullable String parameter, HttpHeaders headers, WebRequest request) {
         if (request instanceof ServletWebRequest servlet) {
             HttpServletResponse response = servlet.getResponse();
             if (response != null && response.isCommitted()) {
                 return null;
             }
         }
-        ProblemDetail body = Problems.of(code);
+        ProblemDetail body = Problems.of(code, parameter);
         return ResponseEntity.status(code.status()).headers(headers).body(body);
     }
 

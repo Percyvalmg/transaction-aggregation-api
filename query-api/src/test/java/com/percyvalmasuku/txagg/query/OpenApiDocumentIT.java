@@ -6,6 +6,9 @@ import static org.assertj.core.api.Assertions.fail;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -70,6 +73,28 @@ class OpenApiDocumentIT {
         assertThat(description.at("/components/securitySchemes/bearer/scheme").asString()).isEqualTo("bearer");
         assertThat(description.at("/components/securitySchemes/bearer/type").asString()).isEqualTo("http");
         assertThat(description.at("/security/0").has("bearer")).as("bearer required globally").isTrue();
+    }
+
+    @Test
+    void listsEveryFilterWithItsAllowedValues() throws Exception {
+        JsonNode parameters = generated().at("/paths/~1transactions/get/parameters");
+        Map<String, JsonNode> byName = new HashMap<>();
+        parameters.forEach(parameter -> byName.put(parameter.get("name").asString(), parameter));
+
+        for (String filter : List.of("from", "to", "categoryCode", "groupCode", "source", "direction",
+                "status", "minAmount", "maxAmount")) {
+            JsonNode parameter = byName.get(filter);
+            assertThat(parameter).as(filter + " documented").isNotNull();
+            assertThat(parameter.get("in").asString()).isEqualTo("query");
+            assertThat(parameter.get("required").asBoolean()).as(filter + " optional").isFalse();
+            JsonNode schema = parameter.get("schema");
+            assertThat(schema.has("enum") || schema.has("pattern") || schema.has("format"))
+                    .as(filter + " has its allowed values")
+                    .isTrue();
+        }
+        assertThat(byName.get("source").get("schema").get("enum").valueStream().map(JsonNode::asString))
+                .containsExactly("CARD", "EFT", "CASH_VOUCHER", "POS");
+        assertThat(byName.get("from").get("schema").get("format").asString()).isEqualTo("date");
     }
 
     private static JsonNode generated() throws Exception {

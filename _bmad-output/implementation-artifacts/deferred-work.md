@@ -151,3 +151,15 @@
   summary: query-api's dead letters keep their record's partition, so a categorised (or ingested) topic with more partitions than `TXAGG_KAFKA_PARTITIONS` gives the DLT makes the dead-letter send fail and the poison record redeliver forever (medium).
   evidence: `ReadModelConfig.deadLetterPartition` pins `consumed.partition()`; the categorised topic is declared by categoriser-service from its own setting. Same pre-existing pattern in categoriser-service; `.env.example` only documents "keep equal". Fix: a start-up check of source vs DLT partition counts, or an unpinned partition when out of range, in both services.
 
+
+## Deferred from: code review of story 5.2 (2026-11-20)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-2-a-customer-filters-their-transactions.md`
+  summary: A `nextCursor` written before Story 5.2 (two parts, no filter fingerprint) is refused with `400 cursor` after the deploy, so a client paging across it must restart from the first page (low).
+  evidence: `PageCursor.decode` requires three parts. No production clients today; accepting a two-part cursor as "no filters" would fix it if a rolling deploy ever matters.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-2-a-customer-filters-their-transactions.md`
+  summary: The filtered list uses catch-all predicates (`cast(:x as T) is null or …`); once pgjdbc server-prepares the statement, PostgreSQL may choose a generic plan that cannot use the V7 business-date or category index (medium, unverified).
+  evidence: Results stay correct; only speed is at risk. Settle with `EXPLAIN (ANALYZE)` of a category-filtered page after more than five executions on a large customer; fixes are `plan_cache_mode=force_custom_plan` for the query role or per-shape statements.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-2-a-customer-filters-their-transactions.md`
+  summary: V7 is created before V5 and V6 (owned by Stories 4.1 and another in flight); a database that applies V7 first fails Flyway validation when V5/V6 arrive unless they are merged first or `outOfOrder` is enabled (medium).
+  evidence: Fresh databases (tests, `down -v`) apply in order and are unaffected; only a persistent dev volume migrated on this branch before V5/V6 merge is hit.
