@@ -25,7 +25,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * The compose stack the suite runs against, already up. Every setting is looked up the way compose
  * finds it: the process environment first, then the {@code .env} file at the repository root, then
- * the default of {@code compose.yaml}. Nothing here starts or stops a container.
+ * the default of {@code compose.yaml}. Nothing here starts the stack; {@link #compose} runs whatever
+ * command a test gives it, such as stopping and starting one service.
  *
  * <p>Tokens and passwords pass through this class but are never written to a message or a log.
  */

@@ -5,11 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
@@ -40,7 +38,6 @@ class SourceIsolationE2EIT {
             Map.of("CARD", "card", "EFT", "eft", "CASH_VOUCHER", "cash-voucher");
     private static final int EMITTED = 2;
     private static final Duration DEADLINE = Duration.ofMinutes(2);
-    private static final Duration PAUSE = Duration.ofSeconds(2);
 
     private String token;
     private String customerId;
@@ -72,11 +69,8 @@ class SourceIsolationE2EIT {
 
         // A past time no earlier run used: it tells this run's records apart in the customer's list.
         Instant transactedAt = Instant.now().minus(Duration.ofDays(1)).truncatedTo(ChronoUnit.SECONDS);
-        for (String source : List.of("CARD", "EFT", "CASH_VOUCHER", FAILED)) {
-            HttpResponse<String> emitted = Stack.postJson(Stack.mockSources() + "/admin/emit",
-                    "{\"source\":\"" + source + "\",\"customerId\":\"" + customerId + "\",\"count\":" + EMITTED
-                            + ",\"transactedAt\":\"" + transactedAt + "\"}");
-            assertThat(emitted.statusCode()).as("emit %s", source).isEqualTo(200);
+        for (String source : MockSources.SOURCES) {
+            MockSources.emit(source, customerId, EMITTED, transactedAt);
         }
 
         // The other three are ingested and served while POS fails.
@@ -106,7 +100,7 @@ class SourceIsolationE2EIT {
         List<JsonNode> items = WalkthroughIT.allTransactions(token);
         assertThat(items).extracting(item -> item.path("id").asString()).as("each id exactly once")
                 .doesNotHaveDuplicates();
-        for (String source : List.of("CARD", "EFT", "CASH_VOUCHER", FAILED)) {
+        for (String source : MockSources.SOURCES) {
             assertThat(count(items, source, transactedAt)).as("%s records of this run", source).isEqualTo(EMITTED);
         }
         awaitTrue("POS success counter rises after healing", () -> Prometheus.units(FAILED, "success") > posSucceeded);
@@ -122,40 +116,10 @@ class SourceIsolationE2EIT {
     }
 
     private static long count(List<JsonNode> items, String source, Instant transactedAt) {
-        return items.stream()
-                .filter(item -> source.equals(item.path("source").asString()))
-                .filter(item -> OffsetDateTime.parse(item.path("transactedAt").asString()).toInstant()
-                        .equals(transactedAt))
-                .count();
+        return MockSources.emitted(items, source, transactedAt).size();
     }
 
-    /**
-     * Polls {@code condition} until it holds or the deadline passes, then asserts it. A probe that
-     * fails on its own, such as a passing error of the metrics backend, is tried again until the
-     * deadline; the last such failure is reported.
-     */
     private static void awaitTrue(String description, BooleanSupplier condition) {
-        Instant deadline = Instant.now().plus(DEADLINE);
-        RuntimeException lastError = null;
-        AssertionError lastFailure = null;
-        while (Instant.now().isBefore(deadline)) {
-            try {
-                if (condition.getAsBoolean()) {
-                    return;
-                }
-                lastFailure = null;
-                lastError = null;
-            } catch (AssertionError e) {
-                lastFailure = e;
-            } catch (RuntimeException e) {
-                lastError = e;
-            }
-            LockSupport.parkNanos(PAUSE.toNanos());
-        }
-        Throwable last = lastFailure != null ? lastFailure : lastError;
-        if (last != null) {
-            throw new AssertionError(description + " within " + DEADLINE + ": the last probe failed", last);
-        }
-        assertThat(condition.getAsBoolean()).as("%s within %s", description, DEADLINE).isTrue();
+        Await.until(description, DEADLINE, condition);
     }
 }

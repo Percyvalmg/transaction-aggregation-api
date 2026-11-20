@@ -84,6 +84,52 @@ if a password is missing.
   (`invalid_request`) to a stored `startingAfter` whose sale it no longer holds, so that customer's
   POS unit fails each round and its cursor stays put. `docker compose down -v` avoids it.
 
+## Categorisation
+
+`categoriser-service` gives every ingested transaction one category of the taxonomy
+(`GET /categories`): a transaction with a merchant category code by its MCC, any other by keywords
+in its description. Each item of `GET /transactions` has one of three `categorisationStatus` values:
+
+| Status | Meaning | `category` and `group` |
+| --- | --- | --- |
+| `PENDING` | Awaiting categorisation: the transaction is stored and listed, but the categoriser has not decided yet. | `null` |
+| `CATEGORISED` | Decided by the rules. | code and name; `UNCATEGORISED` when no rule matched |
+| `OVERRIDDEN` | The customer chose the category; no rule ever changes it. Nothing sets it yet (overrides come later). | code and name |
+
+Awaiting categorisation and Uncategorised are different things. `PENDING` says nothing about the
+transaction: the categoriser has not seen it yet, and it gets a category as soon as it does.
+`UNCATEGORISED` is a decision: the categoriser saw the transaction and no rule matched, so it is a
+real category (group `UNCATEGORISED`) that a later rules change or an override can replace. A
+transaction is never shown as `UNCATEGORISED` while it waits.
+
+A categoriser outage delays categories, never transactions. To see it, with the stack started as
+in [Run it](#run-it) and `TOKEN` from its step 2 (run step 2 again if 15 minutes have passed):
+
+```sh
+# Stop the categoriser, then add two EFT payments for demo-spaza at the mock.
+docker compose stop categoriser-service
+curl -s -w '\n' -X POST http://localhost:8082/admin/emit -H 'Content-Type: application/json' \
+  -d '{"source":"EFT","customerId":"2540e6ad-271b-41a3-8772-171d45777b1f","count":2}'
+# Within one poll (30 s) they are listed, newest first, awaiting categorisation:
+# "categorisationStatus":"PENDING","category":null
+sleep 40
+curl -s "http://localhost:8080/transactions?limit=5" -H "Authorization: Bearer $TOKEN" \
+  | grep -oE '"categorisationStatus":"[A-Z]+","category":(null|\{"code":"[A-Z_]+")'
+# Start it again: with no other step it catches up and each one becomes
+# "categorisationStatus":"CATEGORISED","category":{"code":"…"
+docker compose start categoriser-service
+sleep 60
+curl -s "http://localhost:8080/transactions?limit=5" -H "Authorization: Bearer $TOKEN" \
+  | grep -oE '"categorisationStatus":"[A-Z]+","category":(null|\{"code":"[A-Z_]+")'
+```
+
+The background generator adds records meanwhile, so the newest five may include some of those; all
+show `PENDING` while the categoriser is stopped. The demo data of all four sources falls into
+several categories across more than one group, and each demo customer has at least one
+`UNCATEGORISED` card transaction (an MCC with no mapping), so the fallback is visible. The rules are
+global and live in `categoriser-service`'s schema; every result carries the `rulesetVersion` it was
+decided under, and a migration that changes the rules raises it.
+
 ## Host ports
 
 Each port is published on `127.0.0.1` only and can be changed in `.env`.
@@ -266,16 +312,22 @@ docker compose -f compose.yaml -f compose.e2e.yaml up --detach --wait   # start 
 ```
 
 The end-to-end suite runs only under `-Pe2e`, against a stack that is already running; it never
-starts or stops a container. `compose.e2e.yaml` switches the mock's background generator off, so
+starts the stack, and only the categoriser outage test stops a container (`categoriser-service`,
+started again when the test ends). `compose.e2e.yaml` switches the mock's background generator off, so
 each customer's card, EFT, cash-voucher and POS totals change only through the suite's own emits,
 which the walkthrough test reads live from the mock when it checks that the API reaches exactly their
 sum. The e2e classes must run one after another, not in parallel: the isolation test fails POS for
-every customer while it runs. `compose.e2e.yaml` also shortens the ingestion poll interval (5 s), the circuit breakers'
+every customer, and the outage test stops the categoriser, while they run. `compose.e2e.yaml` also shortens the ingestion poll interval (5 s), the circuit breakers'
 open wait (10 s) and the metrics export step (5 s). The isolation test fails POS through the mock's
 fault endpoint, emits new records for all four sources, checks that the other three are listed and
 counted as `success` while POS's `failure`/`rejected` count rises, then heals POS and checks that
 its accumulated records appear exactly once with no other step; it reads the counters through
 Grafana as above and always heals POS when it ends.
+The outage test stops `categoriser-service`, emits new records for all four sources, checks that
+they are listed `PENDING` with no category, then starts it and checks that each becomes
+`CATEGORISED` exactly once; another test checks that each demo customer's categorised transactions
+span several categories and groups, every source with one not `UNCATEGORISED`, and at least one
+`UNCATEGORISED`.
 It follows the walkthrough above (a token from Keycloak on its host port, then `GET /transactions`),
 waits up to two minutes for every card, EFT, cash-voucher and POS record to arrive with no ingestion
 request made, and checks
