@@ -165,7 +165,11 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-      start_period: 120s
+      # Generous because Keycloak starts alongside four JVM services and, on a two-core CI runner,
+      # has missed 120s. It costs nothing when healthy: checks run every start_interval during the
+      # start period and the container is healthy at the first pass. Start period plus retries stays
+      # within CI's 300s --wait-timeout.
+      start_period: 240s
       start_interval: 3s
 
   otel-lgtm:
