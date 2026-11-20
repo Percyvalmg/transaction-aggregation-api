@@ -15,6 +15,7 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -72,7 +73,7 @@ public class CategorisedEventsConfig {
     @Bean
     TransactionIngestedListener transactionIngestedListener(
             CategorisationChain chain,
-            KafkaTemplate<String, TransactionCategorised> categorisedEventTemplate,
+            @Qualifier("categorisedEventTemplate") KafkaTemplate<String, TransactionCategorised> categorisedEventTemplate,
             CategorisedEventsProperties kafka,
             Clock clock,
             MeterRegistry meters) {
