@@ -141,6 +141,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-2-one-sync-at-a-time-with-a-cooldown.md`
   summary: The `too-many-requests` (429) problem type is served by ingestion-service but not yet listed in `docs/problem-types.md` (low).
   evidence: query-api's `ProblemTypesDocTest` requires the doc to equal query-api's enum exactly; Story 6.3 makes the doc cover both services and must add the row and relax that test to the union.
+  status: closed by Story 6.3 (2026-11-20): the row is listed with a "Served by" column; each service's `ProblemTypesDocTest` checks the rows naming it against its own enum.
 
 ## Deferred from: code review of story 3.4 (2026-11-20)
 
@@ -151,3 +152,14 @@
   summary: query-api's dead letters keep their record's partition, so a categorised (or ingested) topic with more partitions than `TXAGG_KAFKA_PARTITIONS` gives the DLT makes the dead-letter send fail and the poison record redeliver forever (medium).
   evidence: `ReadModelConfig.deadLetterPartition` pins `consumed.partition()`; the categorised topic is declared by categoriser-service from its own setting. Same pre-existing pattern in categoriser-service; `.env.example` only documents "keep equal". Fix: a start-up check of source vs DLT partition counts, or an unpinned partition when out of range, in both services.
 
+## Deferred from: code review of story 6.3 (2026-11-20)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-3-sync-is-proven-end-to-end-with-one-token-for-two-services.md`
+  summary: Sync log lines are dropped in the ECS console format: `SyncWorkers` puts `syncId` in the MDC and `RunSyncSource` adds `syncId` as a key-value pair again, so Logback's structured encoder throws "Duplicate nested pairs added under 'syncId'" and the line is lost (medium, pre-existing since Story 6.1).
+  evidence: Seen in the compose stack (`docker logs <ingestion-service>` shows `ConsoleAppender ... failed to append ... Duplicate nested pairs added under 'syncId'`, 4 times in one e2e run) and in `SyncApiIT` output. Fix: drop one of the two (the MDC entry or the key-value) in `SyncWorkers`/`RunSyncSource`, with a test that logs through the ECS format.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-3-sync-is-proven-end-to-end-with-one-token-for-two-services.md`
+  summary: An expired token is compared across the two services only by each service's own IT (same status and code), not by one e2e request to both (low).
+  evidence: Keycloak issues 15-minute tokens and both services allow Spring's default 60 s clock skew, so an expired Keycloak token needs a realm change or a wait of over 16 minutes; `TransactionsApiIT.anExpiredTokenIsUnauthenticated` and `SyncApiIT.anExpiredTokenOrOneForAnotherAudienceOrIssuerIsUnauthenticated` both assert 401 `unauthenticated`, and `SyncE2EIT` shows the 401 bodies are identical.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-3-sync-is-proven-end-to-end-with-one-token-for-two-services.md`
+  summary: The e2e sync tests cannot show that the sync, rather than the 5 s scheduled poll of `compose.e2e.yaml`, fetched the emitted records (low).
+  evidence: The story's e2e criteria only require the records to be listed after `COMPLETE`/`PARTIAL`; `SyncApiIT` proves ingestion without a scheduled poll (scheduler off). Proving it end to end needs a per-sync fetched count in `SyncView` (an API change) or a stack without the poll scheduler.

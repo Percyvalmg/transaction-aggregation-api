@@ -130,6 +130,51 @@ several categories across more than one group, and each demo customer has at lea
 global and live in `categoriser-service`'s schema; every result carries the `rulesetVersion` it was
 decided under, and a migration that changes the rules raises it.
 
+## Sync on demand
+
+`ingestion-service` (host port **8081**) fetches a customer's sources now, instead of at the next
+scheduled poll. It takes the same Keycloak token as `query-api`, so with the stack started as in
+[Run it](#run-it) and `TOKEN` from its step 2:
+
+```sh
+# Request a sync: 202 at once, before any source is fetched, with Location: /syncs/{id}.
+LOCATION=$(curl -s -o /dev/null -D - -X POST http://localhost:8081/syncs -H "Authorization: Bearer $TOKEN" \
+  | sed -nE 's/^[Ll]ocation: *([^[:space:]]+).*/\1/p')
+echo "$LOCATION"
+# Follow it: repeat this call until the status is no longer IN_PROGRESS (a few seconds).
+curl -s "http://localhost:8081$LOCATION" -H "Authorization: Bearer $TOKEN"
+```
+
+The sync covers only the token's customer; a token whose customer is not registered gets `403`, and
+another customer's sync or an unknown id is `404`. The answer has the overall `status`,
+`requestedAt` and `completedAt` with the `+02:00` offset of Africa/Johannesburg, and one entry per
+source:
+
+| Overall status | Meaning |
+| --- | --- |
+| `IN_PROGRESS` | A source is still being fetched, or the rows fetched are not all published yet. |
+| `COMPLETE` | Every source is `DONE` and every row the sync stored is published. Ingested and published, not necessarily categorised: categories follow within seconds, as in [Categorisation](#categorisation). |
+| `PARTIAL` | At least one source `DONE` (its rows published) and at least one `FAILED`. |
+| `FAILED` | Every source `FAILED`. |
+
+A source is `IN_PROGRESS`, `DONE` or `FAILED`; a failed one carries a `failureReason` code and no
+other text: `SOURCE_UNAVAILABLE` (the source failed or answered an error), `TIMEOUT` (it did not
+answer in time, or a scheduled poll held its cursor for longer than `TXAGG_SYNC_SOURCE_WAIT`, 30 s)
+or `REJECTED` (its circuit breaker or bulkhead refused the call). Fail POS as in
+[Fail and heal a source](#fail-and-heal-a-source) to see a `PARTIAL` sync.
+
+A customer has at most one sync in flight: a `POST /syncs` while one is answers `202` with that
+sync's `Location`, and starts nothing. After a sync ends `COMPLETE` or `PARTIAL`, a new request
+within the cooldown (`TXAGG_SYNC_COOLDOWN`, 60 s) is refused with `429` and a `Retry-After` header in
+whole seconds; a `FAILED` sync starts no cooldown, so the customer can retry at once. Every error is a
+problem details body whose `type` is listed in [docs/problem-types.md](docs/problem-types.md); both
+services refuse a missing, expired or foreign token alike. The API description is at
+http://localhost:8081/swagger-ui.html and committed as
+[docs/openapi/ingestion-service.json](docs/openapi/ingestion-service.json). The end-to-end suite's
+`SyncE2EIT` runs both calls against the stack, once with every source and once with POS failed, and
+checks that records emitted before the sync are listed by `GET /transactions`; `compose.e2e.yaml` turns the
+cooldown off for it.
+
 ## Host ports
 
 Each port is published on `127.0.0.1` only and can be changed in `.env`.

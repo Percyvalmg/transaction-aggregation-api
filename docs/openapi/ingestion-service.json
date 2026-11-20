@@ -1,0 +1,326 @@
+{
+  "openapi" : "3.1.0",
+  "info" : {
+    "title" : "Transaction Aggregation ingestion-service",
+    "description" : "On-demand sync of a customer's own sources. COMPLETE means ingested and published, not necessarily categorised. Version through the API-Version request header (absent means 1). Errors are RFC 9457 problem details whose type is urn:txagg:problem:<code>, listed in docs/problem-types.md.",
+    "version" : "1"
+  },
+  "servers" : [ {
+    "url" : "http://localhost:8081",
+    "description" : "docker compose"
+  } ],
+  "security" : [ {
+    "bearer" : [ ]
+  } ],
+  "paths" : {
+    "/syncs" : {
+      "post" : {
+        "tags" : [ "Syncs" ],
+        "summary" : "Sync my sources now",
+        "description" : "Starts fetching every source for the caller and answers at once, before any source is fetched. Follow the Location until the status is no longer IN_PROGRESS. A caller has at most one sync in flight: while one is, this answers with that sync and its Location. Within the cooldown after a sync ended COMPLETE or PARTIAL it answers 429 with Retry-After in seconds; a FAILED sync starts no cooldown.",
+        "operationId" : "requestSync",
+        "parameters" : [ {
+          "name" : "API-Version",
+          "in" : "header",
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "1" ]
+          }
+        } ],
+        "responses" : {
+          "202" : {
+            "description" : "The sync created, or the caller's sync already in flight; follow its Location.",
+            "headers" : {
+              "Location" : {
+                "description" : "/syncs/{id} of the sync.",
+                "style" : "simple",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SyncView"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "forbidden: the token has no customer_id claim holding a lower-case UUID, or its customer is not registered; no sync is created",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-requests: within the cooldown after the caller's last sync ended COMPLETE or PARTIAL; no sync is created",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Whole seconds until the cooldown ends, rounded up.",
+                "style" : "simple",
+                "schema" : {
+                  "type" : "integer"
+                }
+              }
+            },
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "unsupported-api-version or bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "unauthenticated: no valid bearer token",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "406" : {
+            "description" : "not-acceptable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "internal-error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "service-unavailable: the database or the token key set is out of reach; retry later",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/syncs/{id}" : {
+      "get" : {
+        "tags" : [ "Syncs" ],
+        "summary" : "Follow one of my syncs",
+        "description" : "The overall status and one entry per source. COMPLETE means ingested and published, not necessarily categorised.",
+        "operationId" : "getSync",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "description" : "The id from the Location of POST /syncs.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "API-Version",
+          "in" : "header",
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "1" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The sync.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SyncView"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found: no sync of the caller has this id",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "unsupported-api-version or bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "unauthenticated: no valid bearer token",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "forbidden: the token has no customer_id claim holding a lower-case UUID",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "406" : {
+            "description" : "not-acceptable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "internal-error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "service-unavailable: the database or the token key set is out of reach; retry later",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components" : {
+    "schemas" : {
+      "SourceView" : {
+        "type" : "object",
+        "properties" : {
+          "source" : {
+            "type" : "string",
+            "enum" : [ "CARD", "EFT", "CASH_VOUCHER", "POS" ]
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "IN_PROGRESS", "DONE", "FAILED" ]
+          },
+          "failureReason" : {
+            "type" : [ "string", "null" ],
+            "description" : "Set when the source FAILED; null for a source failed because the service restarted.",
+            "enum" : [ "SOURCE_UNAVAILABLE", "TIMEOUT", "REJECTED" ]
+          }
+        }
+      },
+      "SyncView" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "status" : {
+            "type" : "string",
+            "description" : "COMPLETE means ingested and published, not necessarily categorised.",
+            "enum" : [ "IN_PROGRESS", "COMPLETE", "PARTIAL", "FAILED" ]
+          },
+          "requestedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "example" : "2026-11-20T10:15:30.123+02:00"
+          },
+          "completedAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "example" : "2026-11-20T10:15:34.456+02:00"
+          },
+          "sources" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SourceView"
+            }
+          }
+        }
+      },
+      "Problem" : {
+        "type" : "object",
+        "description" : "RFC 9457 problem details. Codes are listed in docs/problem-types.md.",
+        "properties" : {
+          "type" : {
+            "type" : "string",
+            "description" : "urn:txagg:problem:<code>",
+            "example" : "urn:txagg:problem:unauthenticated"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "detail" : {
+            "type" : "string",
+            "description" : "Fixed per code; never repeats a value the request sent."
+          },
+          "instance" : {
+            "type" : "string",
+            "description" : "The request path."
+          }
+        },
+        "required" : [ "detail", "status", "title", "type" ]
+      }
+    },
+    "securitySchemes" : {
+      "bearer" : {
+        "type" : "http",
+        "description" : "An access token from the txagg Keycloak realm with a customer_id claim.",
+        "scheme" : "bearer",
+        "bearerFormat" : "JWT"
+      }
+    }
+  }
+}

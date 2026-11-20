@@ -73,6 +73,10 @@ final class Stack {
         return baseUrl("QUERY_API_PORT", "8080");
     }
 
+    static String ingestionService() {
+        return baseUrl("INGESTION_SERVICE_PORT", "8081");
+    }
+
     static String keycloak() {
         return baseUrl("KEYCLOAK_PORT", "8180");
     }
@@ -107,7 +111,22 @@ final class Stack {
     }
 
     static HttpResponse<String> postJson(String url, String json) {
-        return send(jsonRequest(url).POST(HttpRequest.BodyPublishers.ofString(json)).build());
+        return postJson(url, json, Map.of());
+    }
+
+    static HttpResponse<String> postJson(String url, String json, Map<String, String> headers) {
+        HttpRequest.Builder request = jsonRequest(url).POST(HttpRequest.BodyPublishers.ofString(json));
+        headers.forEach(request::header);
+        return send(request.build());
+    }
+
+    /** A {@code POST} without a body, such as {@code POST /syncs}. */
+    static HttpResponse<String> post(String url, Map<String, String> headers) {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(url))
+                .timeout(REQUEST_TIMEOUT)
+                .POST(HttpRequest.BodyPublishers.noBody());
+        headers.forEach(request::header);
+        return send(request.build());
     }
 
     static HttpResponse<String> putJson(String url, String json) {
@@ -115,7 +134,18 @@ final class Stack {
     }
 
     static HttpResponse<String> delete(String url) {
-        return send(HttpRequest.newBuilder(URI.create(url)).timeout(REQUEST_TIMEOUT).DELETE().build());
+        return delete(url, Map.of());
+    }
+
+    static HttpResponse<String> delete(String url, Map<String, String> headers) {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(url)).timeout(REQUEST_TIMEOUT).DELETE();
+        headers.forEach(request::header);
+        return send(request.build());
+    }
+
+    /** The {@code Authorization} header of a bearer token. */
+    static Map<String, String> bearer(String token) {
+        return Map.of("Authorization", "Bearer " + token);
     }
 
     private static HttpRequest.Builder jsonRequest(String url) {
