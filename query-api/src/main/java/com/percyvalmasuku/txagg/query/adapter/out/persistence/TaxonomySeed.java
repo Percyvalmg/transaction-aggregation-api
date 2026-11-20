@@ -17,7 +17,6 @@ import org.flywaydb.core.api.MigrationVersion;
 import org.flywaydb.core.api.migration.Context;
 import org.flywaydb.core.api.migration.JavaMigration;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -28,9 +27,9 @@ import tools.jackson.databind.json.JsonMapper;
  * with no new migration. Rows are upserted by code, with their position in the file as display
  * order. Codes are never removed, so a code in the tables that the file lacks stops the migration.
  *
- * <p>Spring Boot hands every {@link JavaMigration} bean to Flyway.
+ * <p>Spring Boot hands every {@link JavaMigration} bean to Flyway; {@code TaxonomyConfig} declares
+ * this one.
  */
-@Component
 public class TaxonomySeed implements JavaMigration {
 
     /** The taxonomy file on the classpath, from {@code contracts}. */
@@ -46,7 +45,7 @@ public class TaxonomySeed implements JavaMigration {
 
     private final byte[] file;
 
-    /** The seed of the taxonomy file of {@code contracts}; the constructor Spring uses. */
+    /** The seed of the taxonomy file of {@code contracts}. */
     public TaxonomySeed() {
         this(read(RESOURCE));
     }
@@ -100,16 +99,19 @@ public class TaxonomySeed implements JavaMigration {
                 upsertGroup.setString(1, group.code());
                 upsertGroup.setString(2, group.name());
                 upsertGroup.setInt(3, ++groupPosition);
-                upsertGroup.executeUpdate();
+                upsertGroup.addBatch();
                 for (Category category : group.categories()) {
                     upsertCategory.setString(1, category.code());
                     upsertCategory.setString(2, group.code());
                     upsertCategory.setString(3, category.name());
                     upsertCategory.setBoolean(4, category.excludedFromSpend());
                     upsertCategory.setInt(5, ++categoryPosition);
-                    upsertCategory.executeUpdate();
+                    upsertCategory.addBatch();
                 }
             }
+            // Groups first: a category refers to its group.
+            upsertGroup.executeBatch();
+            upsertCategory.executeBatch();
         }
     }
 

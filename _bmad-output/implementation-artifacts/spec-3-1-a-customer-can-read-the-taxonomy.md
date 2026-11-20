@@ -85,6 +85,7 @@ context:
 - Implemented directly by the build agent (it was itself a delegated subagent); checkpoints 1 and step-05 approval were taken as delegated by the caller. `sprint-status.yaml` deliberately not edited (parallel worktree); `3-1-a-customer-can-read-the-taxonomy` should move to `review`.
 - Views are three top-level records (`TaxonomyView`, `TaxonomyGroupView`, `TaxonomyCategoryView`) instead of nested `TaxonomyView.Group`/`.Category`: springdoc names schemas by simple class name, so nested `Group`/`Category` would give vague, collision-prone component names.
 - `TaxonomySeed` has two public constructors: Spring uses the no-arg one (the `contracts` file); `TaxonomySeed(byte[])` lets `TaxonomyMigrationIT` show what a changed file does. Flyway history shows `3 taxonomy` (DDL) and a repeatable `taxonomy` row (version null).
+- Sonar (S6829, S6912): the seed is declared by `config/TaxonomyConfig` rather than `@Component`, and its upserts run as two JDBC batches (groups first). `scripts/sonar-check.sh`: 0 issues on the changed files.
 - Story 3.2 can copy the pattern: parse `taxonomy/category-taxonomy.json` with Jackson in its own seed; mind that repeatables run after versioned migrations (see Design Notes).
 
 ## Spec Change Log
