@@ -157,9 +157,7 @@ public class CashVoucherTransactionSource implements TransactionSource, AutoClos
                     })
                     .body(byte[].class);
         } catch (RestClientException e) {
-            // Its message names the URL; only the kind of failure is kept.
-            throw new IllegalStateException(
-                    "the cash-voucher source could not be read (" + e.getClass().getSimpleName() + ")");
+            throw SourceFailures.unreachable("the cash-voucher source", e);
         }
         if (body == null || body.length == 0) {
             throw new NonTransientSourceException("the cash-voucher source returned no body");

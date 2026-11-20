@@ -1,9 +1,9 @@
 package com.percyvalmasuku.txagg.ingestion.adapter.out.metrics;
 
+import com.percyvalmasuku.txagg.ingestion.adapter.out.source.SourceFailureReasons;
 import com.percyvalmasuku.txagg.ingestion.application.IngestionMetrics;
 import com.percyvalmasuku.txagg.ingestion.domain.Source;
-import io.github.resilience4j.bulkhead.BulkheadFullException;
-import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import com.percyvalmasuku.txagg.ingestion.domain.SyncFailureReason;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.EnumMap;
@@ -35,8 +35,6 @@ public class MicrometerIngestionMetrics implements IngestionMetrics {
     public static final String RECORDS_REJECTED = "txagg.ingestion.records.rejected";
     public static final String SOURCE_TAG = "source";
     public static final String OUTCOME_TAG = "outcome";
-
-    private static final int MAX_CAUSE_DEPTH = 16;
 
     /** The values of the {@code outcome} tag. */
     public enum Outcome {
@@ -101,13 +99,6 @@ public class MicrometerIngestionMetrics implements IngestionMetrics {
      * the cause chain; {@code failure} otherwise.
      */
     static Outcome outcomeOf(Throwable cause) {
-        Throwable t = cause;
-        // Bounded, so a cyclic cause chain cannot loop for ever.
-        for (int depth = 0; t != null && depth < MAX_CAUSE_DEPTH; depth++, t = t.getCause()) {
-            if (t instanceof CallNotPermittedException || t instanceof BulkheadFullException) {
-                return Outcome.REJECTED;
-            }
-        }
-        return Outcome.FAILURE;
+        return SourceFailureReasons.classify(cause) == SyncFailureReason.REJECTED ? Outcome.REJECTED : Outcome.FAILURE;
     }
 }

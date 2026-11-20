@@ -2,6 +2,7 @@ package com.percyvalmasuku.txagg.ingestion.application.fakes;
 
 import com.percyvalmasuku.txagg.ingestion.application.IngestionStore;
 import com.percyvalmasuku.txagg.ingestion.application.LeaseLostException;
+import com.percyvalmasuku.txagg.ingestion.application.StoredPage;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalTransaction;
 import com.percyvalmasuku.txagg.ingestion.domain.Source;
 import java.time.Instant;
@@ -36,6 +37,7 @@ public final class InMemoryIngestionStore implements IngestionStore {
     private boolean failNextRelease;
     private boolean failNextRegistryRead;
     private int releases;
+    private long outboxIds;
 
     @Override
     public synchronized Optional<ClaimedCursor> claim(
@@ -54,7 +56,7 @@ public final class InMemoryIngestionStore implements IngestionStore {
     }
 
     @Override
-    public synchronized int storePage(
+    public synchronized StoredPage storePage(
             Source source,
             UUID customerId,
             UUID leaseHolder,
@@ -79,10 +81,11 @@ public final class InMemoryIngestionStore implements IngestionStore {
             if (transactions.putIfAbsent(new TxnKey(transaction.source(), transaction.sourceTxnId()), transaction)
                     == null) {
                 inserted++;
+                outboxIds++;
             }
         }
         cursors.put(key, new Cursor(nextCursor, lockedUntil, leaseHolder));
-        return inserted;
+        return new StoredPage(inserted, inserted == 0 ? 0 : outboxIds);
     }
 
     @Override

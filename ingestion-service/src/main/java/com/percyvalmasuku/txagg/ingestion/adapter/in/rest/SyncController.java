@@ -1,0 +1,79 @@
+package com.percyvalmasuku.txagg.ingestion.adapter.in.rest;
+
+import com.percyvalmasuku.txagg.ingestion.application.FindSync;
+import com.percyvalmasuku.txagg.ingestion.application.RequestSync;
+import com.percyvalmasuku.txagg.ingestion.domain.Sync;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.net.URI;
+import java.time.ZoneId;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * On-demand sync of the customer's own sources (FR9, FR10, AD-11). The customer is the token's
+ * {@code customer_id} claim; nothing in the path, query or body names one.
+ */
+@RestController
+@Tag(name = "Syncs")
+public class SyncController {
+
+    private final RequestSync requestSync;
+    private final FindSync findSync;
+    private final ZoneId businessZone;
+
+    /** @param businessZone the zone whose offset the sync's times are shown at ({@code txagg.business-zone}) */
+    public SyncController(RequestSync requestSync, FindSync findSync, ZoneId businessZone) {
+        this.requestSync = requestSync;
+        this.findSync = findSync;
+        this.businessZone = businessZone;
+    }
+
+    @Operation(
+            operationId = "requestSync",
+            summary = "Sync my sources now",
+            description = "Starts fetching every source for the caller and answers at once, before any source is "
+                    + "fetched. Follow the Location until the status is no longer IN_PROGRESS.")
+    @PostMapping(path = "/syncs", version = "1", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<SyncView> request(@Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt) {
+        Sync sync = requestSync.request(CurrentCustomer.of(jwt));
+        return ResponseEntity.accepted()
+                .location(URI.create("/syncs/" + sync.id()))
+                .body(SyncView.of(sync, businessZone));
+    }
+
+    @Operation(
+            operationId = "getSync",
+            summary = "Follow one of my syncs",
+            description = "The overall status and one entry per source. COMPLETE means ingested and published, "
+                    + "not necessarily categorised.")
+    @GetMapping(path = "/syncs/{id}", version = "1", produces = MediaType.APPLICATION_JSON_VALUE)
+    public SyncView get(
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,
+            @Parameter(description = "The id from the Location of POST /syncs.") @PathVariable("id") String id) {
+        UUID customerId = CurrentCustomer.of(jwt);
+        return parse(id)
+                .flatMap(syncId -> findSync.find(syncId, customerId))
+                .map(sync -> SyncView.of(sync, businessZone))
+                .orElseThrow(SyncNotFoundException::new);
+    }
+
+    /** A malformed id names no sync: it is not found, like an unknown one. */
+    private static Optional<UUID> parse(String id) {
+        try {
+            UUID parsed = UUID.fromString(id);
+            return parsed.toString().equalsIgnoreCase(id) ? Optional.of(parsed) : Optional.empty();
+        } catch (IllegalArgumentException _) {
+            return Optional.empty();
+        }
+    }
+}

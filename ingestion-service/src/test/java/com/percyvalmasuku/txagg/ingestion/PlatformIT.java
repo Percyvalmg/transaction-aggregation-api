@@ -107,6 +107,9 @@ class PlatformIT {
         registry.add("management.tracing.export.otlp.enabled", () -> false);
         // No card source in this test.
         registry.add("txagg.ingestion.scheduler.enabled", () -> false);
+        // No token in this test: the key set is never fetched.
+        registry.add("txagg.auth.jwk-set-uri", () -> "http://localhost:9/unused/jwks");
+        registry.add("txagg.auth.issuer-uri", () -> "https://issuer.example.invalid/realms/unused");
     }
 
     private static String passwordFor(String schema) {

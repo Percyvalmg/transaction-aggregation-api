@@ -55,6 +55,15 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-kafka</artifactId>
     </dependency>
+    <!-- The sync API: an OAuth2 resource server (AD-10) described by springdoc, as query-api. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springdoc</groupId>
+      <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+    </dependency>
     <!-- Each source adapter's own circuit breaker, bulkhead and retry (ADR 0007). The annotations
          work through Spring AOP proxies, which need the AspectJ starter. -->
     <dependency>
