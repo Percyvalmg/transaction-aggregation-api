@@ -121,6 +121,115 @@ class ApplyTransitionTest {
         assertThatThrownBy(() -> Transition.ingested(categorised)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    // --- Categorised (AD-6, AD-7) ---------------------------------------------------------------
+
+    private static ReadTransaction overridden(ReadTransaction pending, String code, Integer rulesetVersion) {
+        return new ReadTransaction(
+                pending.transactionId(), pending.customerId(), pending.source(), pending.sourceTxnId(),
+                pending.amount(), pending.currency(), pending.direction(), pending.transactedAt(),
+                pending.businessDate(), pending.description(), pending.mcc(), pending.maskedCardRef(), code,
+                CategorisationStatus.OVERRIDDEN, rulesetVersion);
+    }
+
+    @Test
+    void categorisedEventGivesAPendingRowItsCategoryStatusAndRuleset() {
+        ReadTransaction stored = pending(UUID.randomUUID(), "12.34");
+        store.rows.put(stored.transactionId(), stored);
+
+        assertThat(applyTransition.apply(Transition.categorised(stored.categorised("UTILITIES", 1))))
+                .isEqualTo(ApplyTransition.Outcome.UPDATED);
+
+        ReadTransaction row = store.rows.get(stored.transactionId());
+        assertThat(row.status()).isEqualTo(CategorisationStatus.CATEGORISED);
+        assertThat(row.categoryCode()).isEqualTo("UTILITIES");
+        assertThat(row.rulesetVersion()).isEqualTo(1);
+        assertThat(row.amount()).isEqualTo(stored.amount());
+        assertThat(store.calls).containsExactly("lock", "update");
+    }
+
+    @Test
+    void categorisedEventOfAnAbsentTransactionInsertsItCategorisedAndALaterIngestedEventChangesNothing() {
+        ReadTransaction ingested = pending(UUID.randomUUID(), "12.34");
+        ReadTransaction categorised = ingested.categorised("UNCATEGORISED", 2);
+
+        assertThat(applyTransition.apply(Transition.categorised(categorised)))
+                .isEqualTo(ApplyTransition.Outcome.INSERTED);
+        assertThat(applyTransition.apply(Transition.ingested(ingested))).isEqualTo(ApplyTransition.Outcome.UNCHANGED);
+
+        assertThat(store.rows.get(ingested.transactionId())).isEqualTo(categorised);
+        assertThat(store.calls).containsExactly("lock", "insert", "lock");
+    }
+
+    @Test
+    void theTwoEventsGiveTheSameRowInEitherOrder() {
+        ReadTransaction ingested = pending(UUID.randomUUID(), "12.34");
+        ReadTransaction categorised = ingested.categorised("RENT_AND_PREMISES", 3);
+        InMemoryStore other = new InMemoryStore();
+        ApplyTransition reversed = new ApplyTransition(other, transactions);
+
+        applyTransition.apply(Transition.ingested(ingested));
+        applyTransition.apply(Transition.categorised(categorised));
+        reversed.apply(Transition.categorised(categorised));
+        reversed.apply(Transition.ingested(ingested));
+
+        assertThat(store.rows).isEqualTo(other.rows).containsEntry(ingested.transactionId(), categorised);
+    }
+
+    @Test
+    void aLowerRulesetVersionChangesNothingAndAnEqualOrHigherOneIsApplied() {
+        ReadTransaction ingested = pending(UUID.randomUUID(), "12.34");
+        UUID id = ingested.transactionId();
+        store.rows.put(id, ingested.categorised("UTILITIES", 3));
+
+        assertThat(applyTransition.apply(Transition.categorised(ingested.categorised("INSURANCE", 2))))
+                .isEqualTo(ApplyTransition.Outcome.UNCHANGED);
+        assertThat(store.rows.get(id)).isEqualTo(ingested.categorised("UTILITIES", 3));
+
+        assertThat(applyTransition.apply(Transition.categorised(ingested.categorised("INSURANCE", 3))))
+                .isEqualTo(ApplyTransition.Outcome.UPDATED);
+        assertThat(store.rows.get(id)).isEqualTo(ingested.categorised("INSURANCE", 3));
+
+        assertThat(applyTransition.apply(Transition.categorised(ingested.categorised("UTILITIES", 4))))
+                .isEqualTo(ApplyTransition.Outcome.UPDATED);
+        assertThat(store.rows.get(id)).isEqualTo(ingested.categorised("UTILITIES", 4));
+    }
+
+    @Test
+    void aRedeliveredCategorisedEventWritesNothing() {
+        ReadTransaction categorised = pending(UUID.randomUUID(), "12.34").categorised("UTILITIES", 1);
+        applyTransition.apply(Transition.categorised(categorised));
+        store.calls.clear();
+
+        assertThat(applyTransition.apply(Transition.categorised(categorised)))
+                .isEqualTo(ApplyTransition.Outcome.UNCHANGED);
+
+        assertThat(store.calls).containsExactly("lock");
+    }
+
+    @Test
+    void anOverriddenRowIsNeverChangedByACategorisedEventWhateverItsRulesetVersion() {
+        ReadTransaction ingested = pending(UUID.randomUUID(), "12.34");
+        // Overridden after categorisation under version 2, and while still pending (no version).
+        for (Integer storedVersion : new Integer[] {2, null}) {
+            ReadTransaction stored = overridden(ingested, "PROFESSIONAL_SERVICES", storedVersion);
+            store.rows.put(ingested.transactionId(), stored);
+            for (int version : new int[] {1, 2, 3}) {
+                assertThat(applyTransition.apply(Transition.categorised(ingested.categorised("UTILITIES", version))))
+                        .isEqualTo(ApplyTransition.Outcome.UNCHANGED);
+                assertThat(store.rows.get(ingested.transactionId())).isSameAs(stored);
+            }
+        }
+    }
+
+    @Test
+    void categorisedTransitionRequiresACategorisedTransaction() {
+        ReadTransaction pending = pending(UUID.randomUUID(), "1");
+
+        assertThatThrownBy(() -> Transition.categorised(pending)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Transition.categorised(overridden(pending, "UTILITIES", 1)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     private static Transition transition(
             UUID id, java.util.function.Function<Optional<ReadTransaction>, Optional<ReadTransaction>> change) {
         return new Transition() {

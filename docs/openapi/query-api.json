@@ -278,6 +278,7 @@
           },
           "categorisationStatus" : {
             "type" : "string",
+            "description" : "PENDING while awaiting categorisation (no category); CATEGORISED by the rules, with category UNCATEGORISED when no rule matched; OVERRIDDEN by the customer.",
             "enum" : [ "PENDING", "CATEGORISED", "OVERRIDDEN" ]
           },
           "category" : {
@@ -286,7 +287,7 @@
             }, {
               "type" : "null"
             } ],
-            "description" : "Null until the transaction is categorised."
+            "description" : "The category's code and display name. Null while PENDING, never UNCATEGORISED then."
           },
           "group" : {
             "anyOf" : [ {
@@ -294,7 +295,7 @@
             }, {
               "type" : "null"
             } ],
-            "description" : "Null until the transaction is categorised."
+            "description" : "The category's group: its code and display name. Null while PENDING."
           }
         },
         "required" : [ "amount", "categorisationStatus", "category", "currency", "description", "direction", "group", "id", "maskedCardRef", "source", "transactedAt" ]

@@ -8,6 +8,8 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ReadTransactionTest {
 
@@ -48,5 +50,48 @@ class ReadTransactionTest {
 
         assertThatThrownBy(() -> pending("C-\u00001", "x", now)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> pending("C-1", "x\u0000", now)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void categorisedKeepsTheTransactionAndSetsCategoryStatusAndRuleset() {
+        ReadTransaction pending = pending("C-1", "x", Instant.parse("2026-11-16T10:00:00Z"));
+
+        ReadTransaction categorised = pending.categorised("UNCATEGORISED", 4);
+
+        assertThat(categorised.status()).isEqualTo(CategorisationStatus.CATEGORISED);
+        assertThat(categorised.categoryCode()).isEqualTo("UNCATEGORISED");
+        assertThat(categorised.rulesetVersion()).isEqualTo(4);
+        assertThat(categorised.categorised("UTILITIES", 5).transactionId()).isEqualTo(pending.transactionId());
+        assertThat(new ReadTransaction(pending.transactionId(), pending.customerId(), pending.source(),
+                        pending.sourceTxnId(), pending.amount(), pending.currency(), pending.direction(),
+                        pending.transactedAt(), pending.businessDate(), pending.description(), pending.mcc(),
+                        pending.maskedCardRef(), "UNCATEGORISED", CategorisationStatus.CATEGORISED, 4))
+                .isEqualTo(categorised);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"groceries", "Utilities", "UTILITIES_", "_UTILITIES", "UTIL__ITIES", "1UTILITIES", ""})
+    void aCategoryCodeThatIsNotUpperSnakeCaseIsRefused(String code) {
+        ReadTransaction pending = pending("C-1", "x", Instant.parse("2026-11-16T10:00:00Z"));
+
+        assertThatThrownBy(() -> pending.categorised(code, 1))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("categoryCode");
+    }
+
+    @Test
+    void aRulesetVersionBelowOneIsRefusedAndACategorisedTransactionNeedsOne() {
+        ReadTransaction pending = pending("C-1", "x", Instant.parse("2026-11-16T10:00:00Z"));
+
+        assertThatThrownBy(() -> pending.categorised("UTILITIES", 0))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("rulesetVersion");
+        assertThatThrownBy(() -> pending.categorised(null, 1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ReadTransaction(pending.transactionId(), pending.customerId(), pending.source(),
+                        pending.sourceTxnId(), pending.amount(), pending.currency(), pending.direction(),
+                        pending.transactedAt(), pending.businessDate(), pending.description(), pending.mcc(),
+                        pending.maskedCardRef(), "UTILITIES", CategorisationStatus.CATEGORISED, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("rulesetVersion");
     }
 }

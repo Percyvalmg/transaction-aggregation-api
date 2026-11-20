@@ -1,7 +1,7 @@
 package com.percyvalmasuku.txagg.query.config;
 
 import com.percyvalmasuku.txagg.contracts.Topics;
-import com.percyvalmasuku.txagg.query.adapter.in.kafka.TransactionIngestedListener;
+import com.percyvalmasuku.txagg.query.adapter.in.kafka.ReadModelListener;
 import com.percyvalmasuku.txagg.query.application.ApplyTransition;
 import com.percyvalmasuku.txagg.query.application.ReadModelStore;
 import java.time.Duration;
@@ -15,6 +15,7 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -33,12 +34,12 @@ import org.springframework.util.backoff.FixedBackOff;
 
 /**
  * Wires the read-model projection (AD-6, AD-9): the one writer {@link ApplyTransition}, the
- * listener of {@code txagg.transaction.ingested.v1}, the dead-letter topic this service declares,
- * and the listener's error handler.
+ * listener of {@code txagg.transaction.ingested.v1} and {@code txagg.transaction.categorised.v1},
+ * the two dead-letter topics this service declares, and the one error handler of both listeners.
  *
  * <p>The error handler sends a record that can never be applied (undeserialisable or invalid) to
- * the dead-letter topic at once, on the partition of the record, and consumption goes on. Any other
- * failure, such as the database, the registry or the broker being down, is retried with
+ * the dead-letter topic of its topic at once, on the partition of the record, and consumption goes
+ * on. Any other failure, such as the database, the registry or the broker being down, is retried with
  * exponential backoff and no limit: the partition is held and nothing is dead-lettered.
  */
 @Configuration(proxyBeanMethods = false)
@@ -47,8 +48,11 @@ public class ReadModelConfig {
 
     private static final Logger log = LoggerFactory.getLogger(ReadModelConfig.class);
 
-    /** Where records the read model cannot apply go; nothing consumes it in this build. */
-    public static final String DEAD_LETTER_TOPIC = Topics.TRANSACTION_INGESTED + "." + TransactionIngestedListener.GROUP_ID + ".dlt";
+    /** Where ingested records the read model cannot apply go; nothing consumes it in this build. */
+    public static final String INGESTED_DEAD_LETTER_TOPIC = deadLetterTopic(Topics.TRANSACTION_INGESTED);
+
+    /** Where categorised records the read model cannot apply go; nothing consumes it in this build. */
+    public static final String CATEGORISED_DEAD_LETTER_TOPIC = deadLetterTopic(Topics.TRANSACTION_CATEGORISED);
 
     static final Duration FIRST_RETRY = Duration.ofSeconds(1);
     /** Below {@code max.poll.interval.ms} (5 minutes): a held partition never causes a rebalance. */
@@ -66,9 +70,8 @@ public class ReadModelConfig {
     }
 
     @Bean
-    TransactionIngestedListener transactionIngestedListener(
-            ApplyTransition applyTransition, ReadModelProperties properties) {
-        return new TransactionIngestedListener(applyTransition, properties.businessZone());
+    ReadModelListener readModelListener(ApplyTransition applyTransition, ReadModelProperties properties) {
+        return new ReadModelListener(applyTransition, properties.businessZone());
     }
 
     /**
@@ -77,10 +80,25 @@ public class ReadModelConfig {
      */
     @Bean
     NewTopic transactionIngestedDeadLetterTopic(TopicProperties topic) {
-        return TopicBuilder.name(DEAD_LETTER_TOPIC)
+        return deadLetterTopic(INGESTED_DEAD_LETTER_TOPIC, topic);
+    }
+
+    /** {@code txagg.transaction.categorised.v1.txagg.query.dlt}, likewise. */
+    @Bean
+    NewTopic transactionCategorisedDeadLetterTopic(TopicProperties topic) {
+        return deadLetterTopic(CATEGORISED_DEAD_LETTER_TOPIC, topic);
+    }
+
+    private static NewTopic deadLetterTopic(String name, TopicProperties topic) {
+        return TopicBuilder.name(name)
                 .partitions(topic.partitions())
                 .replicas(topic.replicationFactor())
                 .build();
+    }
+
+    /** {@code <topic>.<group>.dlt}, the name of a consumer's dead-letter topic (AD-6). */
+    static String deadLetterTopic(String topic) {
+        return topic + "." + ReadModelListener.GROUP_ID + ".dlt";
     }
 
     /**
@@ -102,8 +120,8 @@ public class ReadModelConfig {
 
     @Bean
     CommonErrorHandler readModelErrorHandler(
-            KafkaTemplate<Object, byte[]> deadLetterBytesTemplate,
-            KafkaTemplate<Object, Object> deadLetterEventTemplate) {
+            @Qualifier("deadLetterBytesTemplate") KafkaTemplate<Object, byte[]> deadLetterBytesTemplate,
+            @Qualifier("deadLetterEventTemplate") KafkaTemplate<Object, Object> deadLetterEventTemplate) {
         // A record with no value matches no class: the first template, whose serializer passes null on.
         Map<Class<?>, KafkaOperations<?, ?>> templates = new LinkedHashMap<>();
         templates.put(byte[].class, deadLetterBytesTemplate);
@@ -140,9 +158,12 @@ public class ReadModelConfig {
         return backOff;
     }
 
-    /** The dead letter keeps the partition of its record: both topics have the same partition count. */
+    /**
+     * The dead letter goes to the dead-letter topic of its record's topic and keeps the record's
+     * partition: each dead-letter topic has as many partitions as its source.
+     */
     static TopicPartition deadLetterPartition(ConsumerRecord<?, ?> consumed, Exception failure) {
-        return new TopicPartition(DEAD_LETTER_TOPIC, consumed.partition());
+        return new TopicPartition(deadLetterTopic(consumed.topic()), consumed.partition());
     }
 
     @SuppressWarnings("unchecked")

@@ -197,6 +197,37 @@ class TransactionsApiIT {
         assertThat(item.get("group").isNull()).isTrue();
     }
 
+    // --- Categories (Story 3.4) ----------------------------------------------------------------
+
+    @Test
+    void aCategorisedTransactionShowsItsCategoryAndGroupWithNamesAndAPendingOneShowsNeither() throws Exception {
+        UUID customer = UUID.randomUUID();
+        UUID rent = insertCategorised(customer, at(3), "RENT_AND_PREMISES");
+        UUID unmatched = insertCategorised(customer, at(2), "UNCATEGORISED");
+        UUID pending = insert(customer, at(1));
+
+        JsonNode page = json(api.get("/transactions", bearer(TOKENS.forCustomer(customer))));
+        JsonNode items = page.get("items");
+
+        assertThat(ids(page)).containsExactly(rent, unmatched, pending);
+        assertCategory(items.get(0), "CATEGORISED", "RENT_AND_PREMISES", "Rent & premises", "OPERATING", "Operating");
+        assertCategory(items.get(1), "CATEGORISED", "UNCATEGORISED", "Uncategorised", "UNCATEGORISED",
+                "Uncategorised");
+        assertThat(items.get(2).get("categorisationStatus").asString()).isEqualTo("PENDING");
+        assertThat(items.get(2).get("category").isNull()).as("awaiting categorisation is never UNCATEGORISED")
+                .isTrue();
+        assertThat(items.get(2).get("group").isNull()).isTrue();
+    }
+
+    private static void assertCategory(
+            JsonNode item, String status, String code, String name, String groupCode, String groupName) {
+        assertThat(item.get("categorisationStatus").asString()).isEqualTo(status);
+        assertThat(item.get("category").get("code").asString()).isEqualTo(code);
+        assertThat(item.get("category").get("name").asString()).isEqualTo(name);
+        assertThat(item.get("group").get("code").asString()).isEqualTo(groupCode);
+        assertThat(item.get("group").get("name").asString()).isEqualTo(groupName);
+    }
+
     @Test
     void anEmptyListIsAnEmptyPageWithoutCursor() throws Exception {
         HttpResponse<String> response = api.get("/transactions", bearer(TOKENS.forCustomer(UUID.randomUUID())));
@@ -393,9 +424,10 @@ class TransactionsApiIT {
                 .build();
         UUID customer = UUID.randomUUID();
         insert(customer, at(1));
-        insert(customer, at(2));
+        insertCategorised(customer, at(2), "TRANSFERS");
+        insert(customer, at(3));
 
-        HttpResponse<String> page = api.get("/transactions?limit=1", bearer(TOKENS.forCustomer(customer)));
+        HttpResponse<String> page = api.get("/transactions?limit=2", bearer(TOKENS.forCustomer(customer)));
         HttpResponse<String> problem = api.get("/transactions?limit=0", bearer(TOKENS.forCustomer(customer)));
         HttpResponse<String> unauthenticated = api.get("/transactions");
 
@@ -451,6 +483,14 @@ class TransactionsApiIT {
         UUID id = UUID.randomUUID();
         DATABASE.asAdmin("insert into query.read_transaction (" + COLUMNS + ") values "
                 + values(id, customer, transactedAt, amount));
+        return id;
+    }
+
+    /** A card row categorised by rule set 1, inserted as the superuser. */
+    private static UUID insertCategorised(UUID customer, Instant transactedAt, String categoryCode) throws Exception {
+        UUID id = insert(customer, transactedAt);
+        DATABASE.asAdmin("update query.read_transaction set category_code = '" + categoryCode
+                + "', categorisation_status = 'CATEGORISED', ruleset_version = 1 where transaction_id = '" + id + "'");
         return id;
     }
 

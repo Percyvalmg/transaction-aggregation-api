@@ -20,8 +20,10 @@ import java.util.regex.Pattern;
  * @param businessDate {@code transactedAt} in the business zone, by {@link BusinessDate#of}
  * @param mcc merchant category code (ISO 18245), four digits; card only, otherwise null
  * @param maskedCardRef {@code ****1234}, or null
- * @param categoryCode null exactly when {@code status} is {@link CategorisationStatus#PENDING}
- * @param rulesetVersion the rule set that categorised it, or null
+ * @param categoryCode a taxonomy code in upper snake case; null exactly when {@code status} is
+ *     {@link CategorisationStatus#PENDING}
+ * @param rulesetVersion the positive version of the rule set that categorised it; required when
+ *     {@code status} is {@link CategorisationStatus#CATEGORISED}, otherwise possibly null
  */
 public record ReadTransaction(
         UUID transactionId,
@@ -52,6 +54,8 @@ public record ReadTransaction(
     private static final Pattern CURRENCY_CODE = Pattern.compile("[A-Z]{3}");
     private static final Pattern MCC_DIGITS = Pattern.compile("\\d{4}");
     private static final Pattern MASKED_CARD_REF = Pattern.compile("\\*{4}\\d{4}");
+    /** The taxonomy's code format (AD-8), as {@code category_code_ck} of the taxonomy table. */
+    private static final Pattern CATEGORY_CODE = Pattern.compile("[A-Z][A-Z0-9]*(_[A-Z0-9]+)*");
 
     /** The source system, as in the {@code CanonicalTransaction} contract. */
     public enum Source { CARD, EFT, CASH_VOUCHER, POS }
@@ -95,6 +99,15 @@ public record ReadTransaction(
         if ((status == CategorisationStatus.PENDING) != (categoryCode == null)) {
             throw new IllegalArgumentException("a category is set exactly when the status is not PENDING");
         }
+        if (categoryCode != null && !CATEGORY_CODE.matcher(categoryCode).matches()) {
+            throw new IllegalArgumentException("categoryCode must be upper snake case");
+        }
+        if (rulesetVersion != null && rulesetVersion < 1) {
+            throw new IllegalArgumentException("rulesetVersion must be positive");
+        }
+        if (status == CategorisationStatus.CATEGORISED && rulesetVersion == null) {
+            throw new IllegalArgumentException("a categorised transaction has a rulesetVersion");
+        }
     }
 
     /**
@@ -122,6 +135,20 @@ public record ReadTransaction(
                 transactionId, customerId, source, sourceTxnId, amount, currency, direction, transactedAt,
                 BusinessDate.of(transactedAt, businessZone), description, mcc, maskedCardRef,
                 null, CategorisationStatus.PENDING, null);
+    }
+
+    /**
+     * This transaction categorised by the rule set: the same transaction with {@code categoryCode},
+     * status {@code CATEGORISED} and {@code rulesetVersion}, whatever it held before.
+     *
+     * @throws IllegalArgumentException when the code or version breaks an invariant of the read model
+     */
+    public ReadTransaction categorised(String categoryCode, int rulesetVersion) {
+        require(categoryCode, "categoryCode");
+        return new ReadTransaction(
+                transactionId, customerId, source, sourceTxnId, amount, currency, direction, transactedAt,
+                businessDate, description, mcc, maskedCardRef, categoryCode, CategorisationStatus.CATEGORISED,
+                rulesetVersion);
     }
 
     private static BigDecimal amount(BigDecimal amount) {

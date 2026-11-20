@@ -1,6 +1,5 @@
 package com.percyvalmasuku.txagg.query.adapter.out.persistence;
 
-import com.percyvalmasuku.txagg.query.domain.ReadTransaction;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -33,13 +32,18 @@ public class TransactionListQuery {
     }
 
     /**
-     * @param rows at most {@code limit} rows of the customer
+     * @param rows at most {@code limit} rows of the customer, with their category and group names
      * @param more true when at least one further row follows the last one
      */
-    public record Slice(List<ReadTransaction> rows, boolean more) {}
+    public record Slice(List<TransactionRow> rows, boolean more) {}
 
-    private static final String SELECT =
-            "select " + JdbcReadModelStore.COLUMNS + " from read_transaction where customer_id = :customerId";
+    /** Every read-model column, with the names of the category and its group (null while pending). */
+    private static final String SELECT = "select " + JdbcReadModelStore.COLUMNS + """
+            , c.name as category_name, g.code as group_code, g.name as group_name
+              from read_transaction
+              left join category c on c.code = category_code
+              left join category_group g on g.code = c.group_code
+             where customer_id = :customerId""";
     private static final String ORDER = " order by transacted_at desc, transaction_id desc limit :fetch";
     private static final String FIRST_PAGE = SELECT + ORDER;
     private static final String NEXT_PAGE =
@@ -62,7 +66,10 @@ public class TransactionListQuery {
                     .param("afterAt", after.transactedAt().atOffset(ZoneOffset.UTC))
                     .param("afterId", after.transactionId());
         }
-        List<ReadTransaction> rows = statement.query((rs, row) -> JdbcReadModelStore.row(rs)).list();
+        List<TransactionRow> rows = statement.query((rs, row) -> new TransactionRow(
+                        JdbcReadModelStore.row(rs), rs.getString("category_name"), rs.getString("group_code"),
+                        rs.getString("group_name")))
+                .list();
         boolean more = rows.size() > limit;
         return new Slice(more ? rows.subList(0, limit) : rows, more);
     }

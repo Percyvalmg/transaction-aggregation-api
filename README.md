@@ -43,8 +43,10 @@ port **8080**.
    curl -i http://localhost:8080/transactions -H "Authorization: Bearer $TOKEN"
    ```
 
-   The answer is `200` with the customer's card transactions, newest first, each with
-   `"categorisationStatus":"PENDING"` and `"category":null`: they await categorisation. Nobody asks
+   The answer is `200` with the customer's transactions, newest first. A transaction first shows
+   `"categorisationStatus":"PENDING"` with `"category":null` and `"group":null` (awaiting
+   categorisation); once `categoriser-service` has decided, it shows `"CATEGORISED"` with the
+   category and its group, each as a code and display name (`UNCATEGORISED` when no rule matched). Nobody asks
    for them: `ingestion-service` polls the card source every 30 seconds, so within about a minute
    of the start the list fills; until then `items` is empty. The token lasts 15 minutes; run step 2
    again for a new one. `demo-salon` and `demo-courier` are the other demo users, each seeing only
