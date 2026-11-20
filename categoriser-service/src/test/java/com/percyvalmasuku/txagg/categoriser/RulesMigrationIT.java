@@ -86,8 +86,11 @@ class RulesMigrationIT {
     @DynamicPropertySource
     static void environment(DynamicPropertyRegistry registry) {
         DATABASE.register(registry);
-        // No broker: this test needs none, and no listener exists yet.
+        // No broker or registry: this test needs neither, so no topic is declared and no listener runs.
         registry.add("txagg.kafka.bootstrap-servers", () -> "localhost:9");
+        registry.add("txagg.registry.url", () -> "http://localhost:9/apis/registry/v3");
+        registry.add("spring.kafka.admin.auto-create", () -> false);
+        registry.add("spring.kafka.listener.auto-startup", () -> false);
         registry.add("logging.level.org.apache.kafka", () -> "OFF");
     }
 

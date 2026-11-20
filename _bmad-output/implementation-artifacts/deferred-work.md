@@ -116,3 +116,15 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-2-rules-decide-a-category-for-any-transaction.md`
   summary: No metric counts categorisation outcomes by strategy (MCC, KEYWORD, FALLBACK), so a rise in UNCATEGORISED or unmapped MCCs is invisible (medium).
   evidence: Only a start-up log of the loaded ruleset version exists. Belongs with Story 3.3's consumer and Epic 7 observability (category codes and strategy ids only, never descriptions).
+
+## Deferred from: code review of story 3.3 (2026-11-20)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-3-every-ingested-transaction-gets-a-categorised-event.md`
+  summary: The registry client has no connect or read timeout, so a registry that accepts connections but never answers holds the categoriser (and query-api) inside `poll()` with no bound, and past `max.poll.interval.ms` the consumer is evicted from its group; the registry-outage ITs pause the registry and so prove the hold, not the retry classification (medium).
+  evidence: Apicurio 3.3.4 `RegistryClientOptions` defaults `connectTimeoutMs`/`readIdleTimeoutMs` to -1 and the serde exposes no request-timeout key; `CategorisedEventIT` test 6 and query-api `ProjectionIT` both use `docker pause`. Settle by finding a supported timeout setting (or a client factory override) and an IT that refuses connections (network disconnect) rather than pausing.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-3-every-ingested-transaction-gets-a-categorised-event.md`
+  summary: When publishing a poison record to the dead-letter topic itself fails (DLT broker or registry down), the error handler re-runs the zero-back-off recovery on every poll, a tight loop until the outage ends (medium).
+  evidence: The back-off function returns `FixedBackOff(0, 0)` for poison regardless of earlier recovery failures; query-api's `ReadModelConfig` has the same shape. Fix needs a back-off that grows after a failed recovery (or a recoverer that throws a retryable failure with its own pacing), in both services.
+- source_spec: `_bmad-output/implementation-artifacts/spec-3-3-every-ingested-transaction-gets-a-categorised-event.md`
+  summary: No metric or alert for dead-lettered records, retry attempts or a partition held by a permanent produce failure (such as an incompatible categorised schema on auto-register), so a stalled categoriser is visible only in logs (medium).
+  evidence: Only `txagg.categoriser.categorised` (tag `strategy`) counts successes; `DefaultErrorHandler` logs each retry. Belongs with Epic 7 observability (Story 7.1), tags limited to AD-14's allowed fields.

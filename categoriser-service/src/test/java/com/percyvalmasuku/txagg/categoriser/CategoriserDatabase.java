@@ -1,5 +1,7 @@
 package com.percyvalmasuku.txagg.categoriser;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -42,13 +44,20 @@ final class CategoriserDatabase {
     }
 
     /** The service's connection settings, as the {@code categoriser} role; no OTLP backend in tests. */
+    Map<String, Object> properties() {
+        Map<String, Object> properties = new LinkedHashMap<>();
+        properties.put("txagg.db.host", container.getHost());
+        properties.put("txagg.db.port", container.getMappedPort(5432));
+        properties.put("txagg.db.name", container.getDatabaseName());
+        properties.put("txagg.db.password", ownPassword);
+        properties.put("management.otlp.metrics.export.enabled", false);
+        properties.put("management.tracing.export.otlp.enabled", false);
+        return properties;
+    }
+
+    /** {@link #properties()} for a {@code @SpringBootTest}. */
     void register(DynamicPropertyRegistry registry) {
-        registry.add("txagg.db.host", container::getHost);
-        registry.add("txagg.db.port", () -> container.getMappedPort(5432));
-        registry.add("txagg.db.name", container::getDatabaseName);
-        registry.add("txagg.db.password", () -> ownPassword);
-        registry.add("management.otlp.metrics.export.enabled", () -> false);
-        registry.add("management.tracing.export.otlp.enabled", () -> false);
+        properties().forEach((name, value) -> registry.add(name, () -> value));
     }
 
     /** A client connected as the superuser, outside the service's role. */
