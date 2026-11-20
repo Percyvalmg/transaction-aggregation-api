@@ -3,7 +3,9 @@ package com.percyvalmasuku.txagg.ingestion.adapter.in.rest;
 import org.springframework.http.HttpStatus;
 
 /**
- * Every problem type {@code ingestion-service} answers with, each listed once in {@code docs/problem-types.md}.
+ * Every problem type {@code ingestion-service} answers with: those of {@code query-api}, listed in
+ * {@code docs/problem-types.md}, and {@link #TOO_MANY_REQUESTS}, which only a sync answers with and
+ * which Story 6.3 lists there when the document covers both services.
  * The title and detail are fixed per code: neither ever repeats a value the caller sent.
  */
 public enum ProblemCode {
@@ -25,6 +27,8 @@ public enum ProblemCode {
             "The resource cannot be represented in any media type the request accepts."),
     UNSUPPORTED_MEDIA_TYPE("unsupported-media-type", HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported media type",
             "The request body has a media type the resource does not accept."),
+    TOO_MANY_REQUESTS("too-many-requests", HttpStatus.TOO_MANY_REQUESTS, "Too many requests",
+            "Too many requests in a short time; try again after the number of seconds in the Retry-After header."),
     SERVICE_UNAVAILABLE("service-unavailable", HttpStatus.SERVICE_UNAVAILABLE, "Service unavailable",
             "The service cannot answer now; try again later."),
     INTERNAL_ERROR("internal-error", HttpStatus.INTERNAL_SERVER_ERROR, "Internal error",

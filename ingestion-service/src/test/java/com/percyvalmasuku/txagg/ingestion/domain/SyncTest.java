@@ -3,6 +3,7 @@ package com.percyvalmasuku.txagg.ingestion.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -60,6 +61,20 @@ class SyncTest {
         assertThat(with(done(Source.CARD, 3), failed(Source.EFT, 9), done(Source.POS, 7)).outboxIdToPublish())
                 .isEqualTo(7);
         assertThat(with(failed(Source.CARD, 9)).outboxIdToPublish()).isZero();
+    }
+
+    @Test
+    void onlyACompleteOrPartialEndStartsACooldown() {
+        Duration cooldown = Duration.ofSeconds(60);
+        Instant ended = AT.plusSeconds(5);
+        UUID id = UUID.randomUUID();
+
+        assertThat(new Sync(id, id, SyncStatus.COMPLETE, AT, ended, List.of()).cooldownEndsAt(cooldown))
+                .contains(ended.plus(cooldown));
+        assertThat(new Sync(id, id, SyncStatus.PARTIAL, AT, ended, List.of()).cooldownEndsAt(cooldown))
+                .contains(ended.plus(cooldown));
+        assertThat(new Sync(id, id, SyncStatus.FAILED, AT, ended, List.of()).cooldownEndsAt(cooldown)).isEmpty();
+        assertThat(with(SyncSource.inProgress(Source.CARD)).cooldownEndsAt(cooldown)).isEmpty();
     }
 
     @Test

@@ -60,8 +60,10 @@ public class SyncConfig {
 
     /** A sync covers the sources polling covers: every source with an adapter. */
     @Bean
-    RequestSync requestSync(SyncStore store, SyncWorkers workers, Clock clock, PollRegisteredCustomers poll) {
-        return new RequestSync(store, workers, clock, poll.sources());
+    RequestSync requestSync(
+            SyncStore store, SyncWorkers workers, Clock clock, PollRegisteredCustomers poll,
+            SyncProperties properties) {
+        return new RequestSync(store, workers, clock, poll.sources(), properties.cooldown());
     }
 
     @Bean

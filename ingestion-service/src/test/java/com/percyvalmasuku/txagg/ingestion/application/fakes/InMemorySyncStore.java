@@ -7,8 +7,10 @@ import com.percyvalmasuku.txagg.ingestion.domain.Sync;
 import com.percyvalmasuku.txagg.ingestion.domain.SyncFailureReason;
 import com.percyvalmasuku.txagg.ingestion.domain.SyncSource;
 import com.percyvalmasuku.txagg.ingestion.domain.SyncStatus;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -54,11 +56,28 @@ public final class InMemorySyncStore implements SyncStore {
         return registry.contains(customerId);
     }
 
+    /** The store's rule, decided while holding the store's monitor: atomic, like the one statement on PostgreSQL. */
     @Override
-    public synchronized void create(Sync sync) {
+    public synchronized boolean create(Sync sync, Instant endedAfter) {
+        Optional<Sync> last = last(sync.customerId());
+        boolean refused = last.isPresent() && (last.get().status() == SyncStatus.IN_PROGRESS
+                || last.get().cooldownEndsAt(Duration.ZERO).filter(endedAfter::isBefore).isPresent());
+        if (refused) {
+            return false;
+        }
         if (syncs.putIfAbsent(sync.id(), sync) != null) {
             throw new IllegalStateException("duplicate sync");
         }
+        return true;
+    }
+
+    @Override
+    public synchronized Optional<Sync> last(UUID customerId) {
+        return syncs.values().stream()
+                .filter(sync -> sync.customerId().equals(customerId))
+                .max(Comparator.comparing((Sync sync) -> sync.completedAt() == null)
+                        .thenComparing(Sync::completedAt, Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparing(Sync::requestedAt));
     }
 
     @Override
