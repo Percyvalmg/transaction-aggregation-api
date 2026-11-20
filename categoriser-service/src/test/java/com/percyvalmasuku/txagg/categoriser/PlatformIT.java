@@ -83,6 +83,9 @@ class PlatformIT {
     static void environment(DynamicPropertyRegistry registry) {
         DATABASE.register(registry);
         registry.add("txagg.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
+        // No registry: these checks consume nothing (CategorisedEventIT does).
+        registry.add("txagg.registry.url", () -> "http://localhost:9/apis/registry/v3");
+        registry.add("spring.kafka.listener.auto-startup", () -> false);
     }
 
     @Test

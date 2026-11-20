@@ -17,6 +17,20 @@ spring:
     create-schemas: false
   kafka:
     bootstrap-servers: ${txagg.kafka.bootstrap-servers}
+    admin:
+      # Without the broker the categorised and dead-letter topics cannot be declared, and the broker
+      # creates none: start-up fails and compose restarts the service.
+      fail-fast: true
+
+txagg:
+  kafka:
+    # The categorised topic and the dead-letter topic, declared by this service, their sole producer
+    # (TXAGG_KAFKA_PARTITIONS, TXAGG_KAFKA_REPLICATION_FACTOR); as many partitions as the ingested topic.
+    partitions: 3
+    replication-factor: 1
+    # How long a produce may block and wait for its acknowledgement before the record is retried
+    # (TXAGG_KAFKA_SEND_TIMEOUT).
+    send-timeout: 30s
 
 server:
   port: 8080

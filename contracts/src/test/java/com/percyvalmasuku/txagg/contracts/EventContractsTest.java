@@ -5,12 +5,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.percyvalmasuku.txagg.contracts.events.CanonicalTransaction;
 import com.percyvalmasuku.txagg.contracts.events.Direction;
 import com.percyvalmasuku.txagg.contracts.events.Source;
+import com.percyvalmasuku.txagg.contracts.events.TransactionCategorised;
 import com.percyvalmasuku.txagg.contracts.events.TransactionIngested;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
@@ -43,6 +45,22 @@ class EventContractsTest {
                 .containsExactly("eventId", "occurredAt", "transaction");
         assertThat(event.getField("transaction").schema()).isEqualTo(CanonicalTransaction.getClassSchema());
         assertThat(event.getField("occurredAt").schema().getLogicalType()).isEqualTo(LogicalTypes.timestampMillis());
+    }
+
+    @Test
+    void categorisedEventEmbedsTheCanonicalTransactionAndAddsTheCategoryCodeNeverAName() {
+        Schema event = TransactionCategorised.getClassSchema();
+
+        assertThat(event.getNamespace()).isEqualTo(NAMESPACE);
+        assertThat(event.getFields()).extracting(Schema.Field::name).containsExactly(
+                "eventId", "occurredAt", "transaction", "categoryCode", "strategyId", "rulesetVersion");
+        assertThat(event.getField("transaction").schema()).isEqualTo(CanonicalTransaction.getClassSchema());
+        assertThat(event.getField("occurredAt").schema().getLogicalType()).isEqualTo(LogicalTypes.timestampMillis());
+        assertThat(event.getField("categoryCode").schema().getType()).isEqualTo(Schema.Type.STRING);
+        assertThat(event.getField("strategyId").schema().getType()).isEqualTo(Schema.Type.STRING);
+        assertThat(event.getField("rulesetVersion").schema().getType()).isEqualTo(Schema.Type.INT);
+        assertThat(event.getFields()).extracting(Schema.Field::name)
+                .noneMatch(name -> name.toLowerCase(Locale.ROOT).contains("name"));
     }
 
     @Test
@@ -99,8 +117,9 @@ class EventContractsTest {
     }
 
     @Test
-    void topicNameIsTheVersionedIngestedTopic() {
+    void topicNamesAreTheVersionedTopicsOfAd5() {
         assertThat(Topics.TRANSACTION_INGESTED).isEqualTo("txagg.transaction.ingested.v1");
+        assertThat(Topics.TRANSACTION_CATEGORISED).isEqualTo("txagg.transaction.categorised.v1");
     }
 
     @Test

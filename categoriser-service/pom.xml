@@ -13,7 +13,7 @@
   <artifactId>categoriser-service</artifactId>
   <packaging>jar</packaging>
   <name>categoriser-service</name>
-  <description>Decides the category of each ingested transaction by global MCC and keyword rules over its own copy of the taxonomy; publishing the result follows in Story 3.3.</description>
+  <description>Categorises each ingested transaction by global MCC and keyword rules over its own copy of the taxonomy and publishes a TransactionCategorised event for it.</description>
 
   <dependencies>
     <!-- The only module a service may depend on (AD-1). -->

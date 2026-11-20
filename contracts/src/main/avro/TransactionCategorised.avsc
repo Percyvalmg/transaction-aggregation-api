@@ -1,0 +1,18 @@
+{
+  "type": "record",
+  "name": "TransactionCategorised",
+  "namespace": "com.percyvalmasuku.txagg.contracts.events",
+  "doc": "categoriser-service decided the category of an ingested transaction. Topic txagg.transaction.categorised.v1, keyed by customer id (AD-5).",
+  "fields": [
+    {"name": "eventId", "type": "string", "doc": "Lower-case UUID, unique per emitted event; categorising the same ingested event again under the same rules yields the same id (occurredAt may differ)."},
+    {
+      "name": "occurredAt",
+      "type": {"type": "long", "logicalType": "timestamp-millis"},
+      "doc": "When categoriser-service created the event, UTC."
+    },
+    {"name": "transaction", "type": "CanonicalTransaction", "doc": "The consumed transaction, copied unmodified."},
+    {"name": "categoryCode", "type": "string", "doc": "Upper snake case code of a taxonomy category; never a display name."},
+    {"name": "strategyId", "type": "string", "doc": "The strategy that decided the category, such as MCC, KEYWORD or FALLBACK."},
+    {"name": "rulesetVersion", "type": "int", "doc": "The version of the rules that decided it; rises whenever the rules change."}
+  ]
+}
