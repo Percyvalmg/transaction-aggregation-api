@@ -13,11 +13,11 @@ public class SyncCoolingDownException extends RuntimeException {
 
     /** @param remaining how long the cooldown still runs; positive */
     public SyncCoolingDownException(Duration remaining) {
-        super("a sync was requested inside the cooldown");
         Objects.requireNonNull(remaining, "remaining");
         if (remaining.isNegative() || remaining.isZero()) {
             throw new IllegalArgumentException("the cooldown still runs");
         }
+        super("a sync was requested inside the cooldown");
         this.remaining = remaining;
     }
 

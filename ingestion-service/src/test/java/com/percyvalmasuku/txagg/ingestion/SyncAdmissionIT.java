@@ -36,6 +36,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * One sync in flight per customer and the cooldown (Story 6.2, AD-11), decided by PostgreSQL: the
@@ -121,11 +122,12 @@ class SyncAdmissionIT extends SharedDatabaseContext {
     void theIndexRefusesASecondSyncInFlightWhateverWritesIt() {
         requestSync.request(customer);
 
-        assertThatThrownBy(() -> jdbc.sql("""
+        JdbcClient.StatementSpec secondInFlight = jdbc.sql("""
                         insert into sync_job (id, customer_id, status, requested_at)
                         values (gen_random_uuid(), :customer, 'IN_PROGRESS', now())""")
-                .param("customer", customer)
-                .update()).isInstanceOf(DuplicateKeyException.class);
+                .param("customer", customer);
+
+        assertThatThrownBy(secondInFlight::update).isInstanceOf(DuplicateKeyException.class);
     }
 
     @Test

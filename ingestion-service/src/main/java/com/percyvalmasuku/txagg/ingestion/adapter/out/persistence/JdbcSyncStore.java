@@ -51,6 +51,22 @@ public class JdbcSyncStore implements SyncStore {
              order by completed_at desc nulls first, requested_at desc, id desc
              limit 1""";
 
+    /** Inserts the job unless the customer's last sync is in flight or cooling down; see {@link #create}. */
+    private static final String ADMIT_SYNC = """
+            insert into sync_job (id, customer_id, status, requested_at, completed_at)
+            select :id, :customerId, :status, :requestedAt, :completedAt
+             where not exists (
+                   select 1 from (""" + LAST_OF_CUSTOMER + """
+            ) last
+                    where last.status = 'IN_PROGRESS'
+                       or (last.status in ('COMPLETE', 'PARTIAL') and last.completed_at > :endedAfter))
+            on conflict (customer_id) where status = 'IN_PROGRESS' do nothing
+            """;
+
+    /** The customer's last sync with its sources. */
+    private static final String SELECT_LAST_SYNC = SELECT_SYNCS
+            + " where j.id = (select last.id from (" + LAST_OF_CUSTOMER + ") last)\n order by j.id\n";
+
     private static final String SYNC_ID = "syncId";
     private static final String SOURCE = "source";
     private static final String STATUS = "status";
@@ -84,15 +100,7 @@ public class JdbcSyncStore implements SyncStore {
     @Override
     public boolean create(Sync sync, Instant endedAfter) {
         return Boolean.TRUE.equals(transaction.execute(status -> {
-            boolean inserted = jdbc.sql("""
-                            insert into sync_job (id, customer_id, status, requested_at, completed_at)
-                            select :id, :customerId, :status, :requestedAt, :completedAt
-                             where not exists (
-                                   select 1 from (%s) last
-                                    where last.status = 'IN_PROGRESS'
-                                       or (last.status in ('COMPLETE', 'PARTIAL') and last.completed_at > :endedAfter))
-                            on conflict (customer_id) where status = 'IN_PROGRESS' do nothing
-                            """.formatted(LAST_OF_CUSTOMER))
+            boolean inserted = jdbc.sql(ADMIT_SYNC)
                     .param("id", sync.id())
                     .param(CUSTOMER_ID, sync.customerId())
                     .param(STATUS, sync.status().name())
@@ -110,11 +118,7 @@ public class JdbcSyncStore implements SyncStore {
 
     @Override
     public Optional<Sync> last(UUID customerId) {
-        return read(jdbc.sql(SELECT_SYNCS + """
-                         where j.id = (select last.id from (%s) last)
-                         order by j.id
-                        """.formatted(LAST_OF_CUSTOMER))
-                .param(CUSTOMER_ID, customerId))
+        return read(jdbc.sql(SELECT_LAST_SYNC).param(CUSTOMER_ID, customerId))
                 .stream()
                 .findFirst();
     }
