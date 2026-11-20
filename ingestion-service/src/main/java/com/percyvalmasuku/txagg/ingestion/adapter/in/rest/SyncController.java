@@ -42,7 +42,10 @@ public class SyncController {
             operationId = "requestSync",
             summary = "Sync my sources now",
             description = "Starts fetching every source for the caller and answers at once, before any source is "
-                    + "fetched. Follow the Location until the status is no longer IN_PROGRESS.")
+                    + "fetched. Follow the Location until the status is no longer IN_PROGRESS. A caller has at "
+                    + "most one sync in flight: while one is, this answers with that sync and its Location. "
+                    + "Within the cooldown after a sync ended COMPLETE or PARTIAL it answers 429 with "
+                    + "Retry-After in seconds; a FAILED sync starts no cooldown.")
     @PostMapping(path = "/syncs", version = "1", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<SyncView> request(@Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt) {
         Sync sync = requestSync.request(CurrentCustomer.of(jwt));

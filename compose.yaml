@@ -165,7 +165,11 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-      start_period: 120s
+      # Generous because Keycloak starts alongside four JVM services and, on a two-core CI runner,
+      # has missed 120s. It costs nothing when healthy: checks run every start_interval during the
+      # start period and the container is healthy at the first pass. Start period plus retries stays
+      # within CI's 300s --wait-timeout.
+      start_period: 240s
       start_interval: 3s
 
   otel-lgtm:
@@ -239,6 +243,7 @@ services:
       TXAGG_SYNC_SOURCE_WAIT: ${TXAGG_SYNC_SOURCE_WAIT:-30s}
       TXAGG_SYNC_CLAIM_RETRY_INTERVAL: ${TXAGG_SYNC_CLAIM_RETRY_INTERVAL:-1s}
       TXAGG_SYNC_COMPLETION_CHECK_INTERVAL: ${TXAGG_SYNC_COMPLETION_CHECK_INTERVAL:-1s}
+      TXAGG_SYNC_COOLDOWN: ${TXAGG_SYNC_COOLDOWN:-60s}
       TXAGG_BUSINESS_ZONE: ${TXAGG_BUSINESS_ZONE:-Africa/Johannesburg}
       # Keys from Keycloak inside the network; the issuer is the address clients outside compose use (AD-10).
       TXAGG_AUTH_JWK_SET_URI: ${TXAGG_AUTH_JWK_SET_URI:-http://keycloak:8080/realms/txagg/protocol/openid-connect/certs}

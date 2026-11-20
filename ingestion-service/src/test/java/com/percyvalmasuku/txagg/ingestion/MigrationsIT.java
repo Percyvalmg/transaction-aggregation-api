@@ -136,7 +136,7 @@ class MigrationsIT {
                     .singleElement().asString().endsWith("(id) WHERE ((published_at IS NULL) AND (failed_at IS NULL))");
             assertThat(database.asAdmin("select version from ingestion.flyway_schema_history"
                             + " where version is not null order by installed_rank"))
-                    .containsExactly("1", "2", "3", "4");
+                    .containsExactly("1", "2", "3", "4", "5");
         }
     }
 
@@ -231,6 +231,51 @@ class MigrationsIT {
                             "PRIMARY KEY (id)",
                             "FOREIGN KEY (sync_id) REFERENCES ingestion.sync_job(id)",
                             "PRIMARY KEY (sync_id, source)");
+        }
+    }
+
+    @Test
+    void oneSyncInFlightPerCustomerFailsTheSupersededOnesOfAnEarlierDatabaseThenHoldsByIndex() throws Exception {
+        IngestionDatabase database = IngestionDatabase.fresh();
+        Map<String, Object> beforeIndex = new HashMap<>(database.properties());
+        beforeIndex.put("spring.flyway.target", "4");
+        beforeIndex.put("txagg.sync.recovery.enabled", false);
+        try (var _ = new SpringApplicationBuilder(IngestionServiceApplication.class)
+                .web(WebApplicationType.NONE)
+                .run(IngestionDatabase.arguments(beforeIndex))) {
+            // A Story 6.1 database: a customer may have several syncs in flight.
+        }
+        UUID customer = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        // Two of the customer's syncs in flight, the older with one source done; one of another customer's.
+        database.asAdmin("""
+                insert into ingestion.sync_job (id, customer_id, status, requested_at) values
+                    ('00000000-0000-4000-8000-000000000001', '%1$s', 'IN_PROGRESS', '2026-11-20T10:00:00Z'),
+                    ('00000000-0000-4000-8000-000000000002', '%1$s', 'IN_PROGRESS', '2026-11-20T10:00:05Z'),
+                    ('00000000-0000-4000-8000-000000000003', '%2$s', 'IN_PROGRESS', '2026-11-20T10:00:00Z');
+                insert into ingestion.sync_source_status (sync_id, source, status, last_outbox_id) values
+                    ('00000000-0000-4000-8000-000000000001', 'CARD', 'DONE', 4),
+                    ('00000000-0000-4000-8000-000000000001', 'EFT', 'IN_PROGRESS', 0),
+                    ('00000000-0000-4000-8000-000000000002', 'CARD', 'IN_PROGRESS', 0),
+                    ('00000000-0000-4000-8000-000000000003', 'CARD', 'IN_PROGRESS', 0)"""
+                .formatted(customer, other));
+        Map<String, Object> noRecovery = new HashMap<>(database.properties());
+        noRecovery.put("txagg.sync.recovery.enabled", false);
+
+        try (var _ = new SpringApplicationBuilder(IngestionServiceApplication.class)
+                .web(WebApplicationType.NONE)
+                .run(IngestionDatabase.arguments(noRecovery))) {
+            assertThat(database.asAdmin("select right(id::text, 1) || ':' || status || ':' || (completed_at is not null)"
+                            + " from ingestion.sync_job order by id"))
+                    .containsExactly("1:FAILED:true", "2:IN_PROGRESS:false", "3:IN_PROGRESS:false");
+            assertThat(database.asAdmin("select right(sync_id::text, 1) || ':' || source || ':' || status || ':'"
+                            + " || coalesce(failure_reason, '-') from ingestion.sync_source_status order by 1"))
+                    .containsExactly("1:CARD:DONE:-", "1:EFT:FAILED:-", "2:CARD:IN_PROGRESS:-", "3:CARD:IN_PROGRESS:-");
+            assertThat(database.asAdmin("select indexdef from pg_indexes where schemaname = 'ingestion'"
+                            + " and indexname = 'sync_job_one_in_flight_ux'"))
+                    .singleElement().asString()
+                    .startsWith("CREATE UNIQUE INDEX")
+                    .endsWith("(customer_id) WHERE (status = 'IN_PROGRESS'::text)");
         }
     }
 

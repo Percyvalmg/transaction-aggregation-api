@@ -1,5 +1,6 @@
 package com.percyvalmasuku.txagg.ingestion.domain;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -54,6 +55,17 @@ public record Sync(
             return Optional.of(SyncStatus.FAILED);
         }
         return Optional.of(failed == 0 ? SyncStatus.COMPLETE : SyncStatus.PARTIAL);
+    }
+
+    /**
+     * When the cooldown its end started is over: {@code completedAt} plus {@code cooldown} for a
+     * sync that ended {@code COMPLETE} or {@code PARTIAL}. Empty while it is in progress and when it
+     * {@code FAILED}, which starts no cooldown (AD-11).
+     */
+    public Optional<Instant> cooldownEndsAt(Duration cooldown) {
+        return status == SyncStatus.COMPLETE || status == SyncStatus.PARTIAL
+                ? Optional.of(completedAt.plus(cooldown))
+                : Optional.empty();
     }
 
     /**

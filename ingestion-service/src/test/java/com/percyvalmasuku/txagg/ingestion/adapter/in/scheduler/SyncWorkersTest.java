@@ -66,7 +66,7 @@ class SyncWorkersTest {
 
     private Sync requested() {
         Sync sync = Sync.requested(UUID.randomUUID(), CUSTOMER, START, List.of(Source.CARD, Source.POS));
-        syncs.create(sync);
+        syncs.put(sync);
         return sync;
     }
 
