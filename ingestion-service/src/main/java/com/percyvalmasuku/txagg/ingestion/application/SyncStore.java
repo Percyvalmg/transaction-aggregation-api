@@ -16,8 +16,22 @@ public interface SyncStore {
     /** True when {@code customerId} is in the customer registry. */
     boolean isRegistered(UUID customerId);
 
-    /** Stores a new sync and its sources, in one local transaction. */
-    void create(Sync sync);
+    /**
+     * Stores a new sync and its sources, in one local transaction, unless its customer's last sync
+     * (see {@link #last(UUID)}) is still in progress, or ended {@code COMPLETE} or {@code PARTIAL}
+     * after {@code endedAfter}. The check and the insert are one atomic step: of concurrent calls
+     * for one customer, at most one stores its sync, and none is a lock held by the application.
+     *
+     * @param endedAfter the start of the cooldown window: now minus the cooldown
+     * @return false when nothing was stored
+     */
+    boolean create(Sync sync, Instant endedAfter);
+
+    /**
+     * The customer's last sync: the one in flight, otherwise the one that ended last; empty when the
+     * customer has none.
+     */
+    Optional<Sync> last(UUID customerId);
 
     /** The sync {@code syncId} when it belongs to {@code customerId}; empty otherwise. */
     Optional<Sync> find(UUID syncId, UUID customerId);

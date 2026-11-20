@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -87,6 +88,8 @@ class SyncApiIT {
         properties.put("txagg.sync.completion-check-interval", "200ms");
         properties.put("txagg.sync.claim-retry-interval", "200ms");
         properties.put("txagg.sync.source-wait", SOURCE_WAIT.toMillis() + "ms");
+        // Off here, so tests can sync one customer again at once; a second instance covers the cooldown.
+        properties.put("txagg.sync.cooldown", "0s");
         for (String source : List.of("card", "eft", "cash-voucher", "pos")) {
             properties.put("txagg.ingestion." + source + ".base-url", MOCK.baseUrl());
         }
@@ -314,26 +317,84 @@ class SyncApiIT {
 
     @Test
     void aKeySetOutOfReachIsServiceUnavailableNotAFailure() throws Exception {
-        Map<String, Object> properties = new HashMap<>(serviceProperties);
-        properties.put("txagg.auth.jwk-set-uri", TestTokens.UNUSED_JWK_SET_URI);
-        // A second instance on the same database: it must not fail the first one's syncs, nor publish.
-        properties.put("txagg.sync.recovery.enabled", false);
-        properties.put("txagg.outbox.relay.enabled", false);
-        try (ConfigurableApplicationContext unreachable = new SpringApplicationBuilder(IngestionServiceApplication.class)
-                .profiles("demo")
-                .run(IngestionDatabase.arguments(properties))) {
-            int unreachablePort =
-                    Integer.parseInt(unreachable.getEnvironment().getRequiredProperty("local.server.port"));
-            HttpResponse<String> response = HTTP.send(
-                    HttpRequest.newBuilder(URI.create("http://localhost:" + unreachablePort + "/syncs"))
+        HttpResponse<String> response = postToSecondInstance(
+                Map.of("txagg.auth.jwk-set-uri", TestTokens.UNUSED_JWK_SET_URI), customers.getFirst());
+
+        assertProblem(response, 503, "service-unavailable");
+    }
+
+    // --- One sync in flight and the cooldown (Story 6.2) -----------------------------------------
+
+    @Test
+    void aSecondRequestWhileASyncIsInFlightGetsItsLocationAndCreatesNoOther() throws Exception {
+        UUID customer = customers.get(1);
+        MOCK.setFaults("POS", "{\"hang\":true}");
+        long before = syncsOf(customer);
+
+        String first = location(post(TOKENS.forCustomer(customer)));
+        HttpResponse<String> again = post(TOKENS.forCustomer(customer));
+
+        assertThat(location(again)).isEqualTo(first);
+        assertThat(json(again).get("id").asString()).isEqualTo(first.substring("/syncs/".length()));
+        assertThat(syncsOf(customer)).isEqualTo(before + 1);
+        awaitEnd(first, customer);
+    }
+
+    @Test
+    void concurrentRequestsCreateOneSyncAndEveryAnswerCarriesItsLocation() throws Exception {
+        UUID customer = customers.get(2);
+        MOCK.setFaults("POS", "{\"hang\":true}");
+        long before = syncsOf(customer);
+        String token = TOKENS.forCustomer(customer);
+        List<CompletableFuture<HttpResponse<String>>> requests = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            requests.add(HTTP.sendAsync(HttpRequest.newBuilder(uri("/syncs"))
                             .timeout(Duration.ofSeconds(15))
-                            .header("Authorization", "Bearer " + TOKENS.forCustomer(customers.getFirst()))
+                            .header("Authorization", "Bearer " + token)
                             .POST(HttpRequest.BodyPublishers.noBody())
                             .build(),
-                    HttpResponse.BodyHandlers.ofString());
-
-            assertProblem(response, 503, "service-unavailable");
+                    HttpResponse.BodyHandlers.ofString()));
         }
+
+        List<String> locations = new ArrayList<>();
+        for (CompletableFuture<HttpResponse<String>> request : requests) {
+            locations.add(location(request.get()));
+        }
+        assertThat(locations).containsOnly(locations.getFirst());
+        assertThat(syncsOf(customer)).isEqualTo(before + 1);
+        awaitEnd(locations.getFirst(), customer);
+    }
+
+    @Test
+    void anotherCustomersSyncInFlightDoesNotStopMine() throws Exception {
+        UUID theirs = customers.getFirst();
+        UUID mine = customers.get(1);
+        MOCK.setFaults("POS", "{\"hang\":true}");
+
+        String theirLocation = location(post(TOKENS.forCustomer(theirs)));
+        String myLocation = location(post(TOKENS.forCustomer(mine)));
+
+        assertThat(myLocation).isNotEqualTo(theirLocation);
+        awaitEnd(theirLocation, theirs);
+        awaitEnd(myLocation, mine);
+    }
+
+    @Test
+    void insideTheCooldownTheAnswerIsTooManyRequestsWithRetryAfterAndNoSyncIsCreated() throws Exception {
+        UUID customer = UUID.randomUUID();
+        // A customer of this test only, whose sync completed a moment ago.
+        DATABASE.asAdmin("""
+                insert into ingestion.customer_registry (customer_id) values ('%1$s');
+                insert into ingestion.sync_job (id, customer_id, status, requested_at, completed_at)
+                values (gen_random_uuid(), '%1$s', 'COMPLETE', now() - interval '3 seconds', now())"""
+                .formatted(customer));
+
+        HttpResponse<String> response = postToSecondInstance(Map.of("txagg.sync.cooldown", "60s"), customer);
+
+        assertProblem(response, 429, "too-many-requests");
+        assertThat(response.headers().firstValue("Retry-After")).hasValueSatisfying(retryAfter ->
+                assertThat(Long.parseLong(retryAfter)).isBetween(1L, 60L));
+        assertThat(syncsOf(customer)).isOne();
     }
 
     @Test
@@ -369,6 +430,36 @@ class SyncApiIT {
     }
 
     // --- Helpers -----------------------------------------------------------------------------
+
+    /**
+     * {@code POST /syncs} as {@code customer} on a second instance of the service on the same
+     * database, with {@code overrides}. It neither fails the first one's syncs at start-up nor
+     * publishes.
+     */
+    private static HttpResponse<String> postToSecondInstance(Map<String, Object> overrides, UUID customer)
+            throws Exception {
+        Map<String, Object> properties = new HashMap<>(serviceProperties);
+        properties.put("txagg.sync.recovery.enabled", false);
+        properties.put("txagg.outbox.relay.enabled", false);
+        properties.putAll(overrides);
+        try (ConfigurableApplicationContext second = new SpringApplicationBuilder(IngestionServiceApplication.class)
+                .profiles("demo")
+                .run(IngestionDatabase.arguments(properties))) {
+            int secondPort = Integer.parseInt(second.getEnvironment().getRequiredProperty("local.server.port"));
+            return HTTP.send(
+                    HttpRequest.newBuilder(URI.create("http://localhost:" + secondPort + "/syncs"))
+                            .timeout(Duration.ofSeconds(15))
+                            .header("Authorization", "Bearer " + TOKENS.forCustomer(customer))
+                            .POST(HttpRequest.BodyPublishers.noBody())
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString());
+        }
+    }
+
+    private static long syncsOf(UUID customer) throws Exception {
+        return Long.parseLong(DATABASE.asAdmin(
+                "select count(*) from ingestion.sync_job where customer_id = '" + customer + "'").getFirst());
+    }
 
     private static URI uri(String pathOrLocation) {
         return URI.create("http://localhost:" + port).resolve(pathOrLocation);
