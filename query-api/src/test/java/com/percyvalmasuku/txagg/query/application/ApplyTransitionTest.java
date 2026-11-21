@@ -65,7 +65,7 @@ class ApplyTransitionTest {
                 id, UUID.randomUUID(), ReadTransaction.Source.CARD, "C-1", new BigDecimal("12.34"), "ZAR",
                 ReadTransaction.Direction.DEBIT, Instant.parse("2026-11-16T23:30:00Z"),
                 java.time.LocalDate.parse("2026-11-17"), "Synthetic purchase", null, null, "GROCERIES",
-                CategorisationStatus.CATEGORISED, 3);
+                CategorisationStatus.CATEGORISED, 3, null);
         seed(stored);
 
         // A redelivery, even one carrying different values, leaves the row as it is.
@@ -84,7 +84,7 @@ class ApplyTransitionTest {
                 stored.transactionId(), stored.customerId(), stored.source(), stored.sourceTxnId(), stored.amount(),
                 stored.currency(), stored.direction(), stored.transactedAt(), stored.businessDate(),
                 stored.description(), stored.mcc(), stored.maskedCardRef(), "GROCERIES",
-                CategorisationStatus.CATEGORISED, 1);
+                CategorisationStatus.CATEGORISED, 1, null);
 
         assertThat(applyTransition.apply(transition(stored.transactionId(), before -> Optional.of(categorised))))
                 .isEqualTo(ApplyTransition.Outcome.UPDATED);
@@ -126,7 +126,7 @@ class ApplyTransitionTest {
                 pending.transactionId(), pending.customerId(), pending.source(), pending.sourceTxnId(),
                 pending.amount(), pending.currency(), pending.direction(), pending.transactedAt(),
                 pending.businessDate(), pending.description(), null, null, "GROCERIES",
-                CategorisationStatus.CATEGORISED, 1);
+                CategorisationStatus.CATEGORISED, 1, null);
 
         assertThatThrownBy(() -> Transition.ingested(categorised)).isInstanceOf(IllegalArgumentException.class);
     }
@@ -138,7 +138,7 @@ class ApplyTransitionTest {
                 pending.transactionId(), pending.customerId(), pending.source(), pending.sourceTxnId(),
                 pending.amount(), pending.currency(), pending.direction(), pending.transactedAt(),
                 pending.businessDate(), pending.description(), pending.mcc(), pending.maskedCardRef(), code,
-                CategorisationStatus.OVERRIDDEN, rulesetVersion);
+                CategorisationStatus.OVERRIDDEN, rulesetVersion, Instant.parse("2026-11-20T10:00:00Z"));
     }
 
     @Test
@@ -241,6 +241,117 @@ class ApplyTransitionTest {
         assertThatThrownBy(() -> Transition.categorised(pending)).isInstanceOf(IllegalArgumentException.class);
         ReadTransaction overridden = overridden(pending, "UTILITIES", 1);
         assertThatThrownBy(() -> Transition.categorised(overridden)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    // --- Override (FR19, FR20, AD-7) -------------------------------------------------------------
+
+    private static final Instant CHOSEN_AT = Instant.parse("2026-11-21T09:15:30.123456789Z");
+
+    @Test
+    void anOverrideGivesAPendingOrCategorisedRowTheCodeStatusAndTimeAndKeepsTheRulesetVersion() {
+        ReadTransaction ingested = pending(UUID.randomUUID(), "12.34");
+        for (ReadTransaction stored : List.of(ingested, ingested.categorised("UTILITIES", 2))) {
+            seed(stored);
+
+            assertThat(applyTransition.apply(Transition.overridden(
+                            stored.transactionId(), stored.customerId(), "INSURANCE", CHOSEN_AT)))
+                    .isEqualTo(ApplyTransition.Outcome.UPDATED);
+
+            ReadTransaction row = store.rows.get(stored.transactionId());
+            assertThat(row.status()).isEqualTo(CategorisationStatus.OVERRIDDEN);
+            assertThat(row.categoryCode()).isEqualTo("INSURANCE");
+            assertThat(row.rulesetVersion()).isEqualTo(stored.rulesetVersion());
+            assertThat(row.overriddenAt()).as("to the microsecond")
+                    .isEqualTo(Instant.parse("2026-11-21T09:15:30.123456Z"));
+            assertThat(rollups.totals).isEqualTo(Map.of(RollupKey.of(row), new BigDecimal("12.3400")));
+        }
+    }
+
+    @Test
+    void anotherCodeReplacesTheOverrideAndTheSameCodeChangesNothing() {
+        ReadTransaction ingested = pending(UUID.randomUUID(), "12.34");
+        UUID id = ingested.transactionId();
+        seed(ingested);
+        applyTransition.apply(Transition.overridden(id, ingested.customerId(), "INSURANCE", CHOSEN_AT));
+        ReadTransaction first = store.rows.get(id);
+        store.calls.clear();
+        rollups.changes.clear();
+
+        assertThat(applyTransition.apply(Transition.overridden(
+                        id, ingested.customerId(), "INSURANCE", CHOSEN_AT.plusSeconds(60))))
+                .isEqualTo(ApplyTransition.Outcome.UNCHANGED);
+        assertThat(store.rows.get(id)).isSameAs(first);
+        assertThat(store.calls).containsExactly("lock");
+        assertThat(rollups.changes).isEmpty();
+
+        Instant later = CHOSEN_AT.plusSeconds(120);
+        assertThat(applyTransition.apply(Transition.overridden(id, ingested.customerId(), "TRANSFERS", later)))
+                .isEqualTo(ApplyTransition.Outcome.UPDATED);
+        assertThat(store.rows.get(id).categoryCode()).isEqualTo("TRANSFERS");
+        assertThat(store.rows.get(id).overriddenAt()).isEqualTo(later.truncatedTo(java.time.temporal.ChronoUnit.MICROS));
+        assertThat(rollups.totals).isEqualTo(Map.of(RollupKey.of(store.rows.get(id)), new BigDecimal("12.3400")));
+    }
+
+    @Test
+    void choosingTheCategoryTheRulesGaveMakesItOverriddenWithoutMovingAnyAmount() {
+        ReadTransaction stored = pending(UUID.randomUUID(), "12.34").categorised("UTILITIES", 1);
+        seed(stored);
+
+        assertThat(applyTransition.apply(Transition.overridden(
+                        stored.transactionId(), stored.customerId(), "UTILITIES", CHOSEN_AT)))
+                .isEqualTo(ApplyTransition.Outcome.UPDATED);
+
+        assertThat(store.rows.get(stored.transactionId()).status()).isEqualTo(CategorisationStatus.OVERRIDDEN);
+        assertThat(rollups.changes).isEmpty();
+        assertThat(applyTransition.apply(Transition.categorised(stored.categorised("INSURANCE", 2))))
+                .isEqualTo(ApplyTransition.Outcome.UNCHANGED);
+    }
+
+    @Test
+    void anOverrideOfAnotherCustomersOrAnAbsentTransactionChangesNothing() {
+        ReadTransaction theirs = pending(UUID.randomUUID(), "12.34");
+        seed(theirs);
+        rollups.changes.clear();
+
+        assertThat(applyTransition.apply(Transition.overridden(
+                        theirs.transactionId(), UUID.randomUUID(), "INSURANCE", CHOSEN_AT)))
+                .isEqualTo(ApplyTransition.Outcome.UNCHANGED);
+        assertThat(applyTransition.apply(Transition.overridden(
+                        UUID.randomUUID(), theirs.customerId(), "INSURANCE", CHOSEN_AT)))
+                .isEqualTo(ApplyTransition.Outcome.UNCHANGED);
+
+        assertThat(store.rows).containsExactly(Map.entry(theirs.transactionId(), theirs));
+        assertThat(store.calls).doesNotContain("insert", "update");
+        assertThat(rollups.changes).isEmpty();
+    }
+
+    @Test
+    void anOverrideAndACategorisedEventEndOverriddenInEitherOrder() {
+        ReadTransaction ingested = pending(UUID.randomUUID(), "12.34");
+        UUID id = ingested.transactionId();
+        Transition override = Transition.overridden(id, ingested.customerId(), "INSURANCE", CHOSEN_AT);
+        Transition categorised = Transition.categorised(ingested.categorised("UTILITIES", 5));
+        InMemoryStore other = new InMemoryStore();
+        InMemoryRollups otherRollups = new InMemoryRollups();
+        ApplyTransition reversed = new ApplyTransition(other, otherRollups, transactions);
+        reversed.apply(Transition.ingested(ingested));
+        applyTransition.apply(Transition.ingested(ingested));
+
+        applyTransition.apply(override);
+        applyTransition.apply(categorised);
+        reversed.apply(categorised);
+        reversed.apply(override);
+
+        // Only the rule-set version may differ: it is the one the row held when the customer chose.
+        assertThat(store.rows.get(id).rulesetVersion()).isNull();
+        assertThat(other.rows.get(id).rulesetVersion()).isEqualTo(5);
+        for (ReadTransaction row : List.of(store.rows.get(id), other.rows.get(id))) {
+            assertThat(row.status()).isEqualTo(CategorisationStatus.OVERRIDDEN);
+            assertThat(row.categoryCode()).isEqualTo("INSURANCE");
+            assertThat(row.overriddenAt()).isEqualTo(Instant.parse("2026-11-21T09:15:30.123456Z"));
+        }
+        assertThat(rollups.totals).isEqualTo(otherRollups.totals)
+                .isEqualTo(Map.of(RollupKey.of(store.rows.get(id)), new BigDecimal("12.3400")));
     }
 
     // --- Rollups (AD-9) --------------------------------------------------------------------------

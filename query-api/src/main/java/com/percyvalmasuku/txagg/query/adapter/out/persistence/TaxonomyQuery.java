@@ -35,6 +35,14 @@ public class TaxonomyQuery {
 
     private record Row(String groupCode, String groupName, Category category) {}
 
+    /** True when {@code code} is a category of the taxonomy, exactly as written (codes are upper case). */
+    public boolean hasCategory(String code) {
+        return Boolean.TRUE.equals(jdbc.sql("select exists (select 1 from category where code = :code)")
+                .param("code", code)
+                .query(Boolean.class)
+                .single());
+    }
+
     /** Every group with at least one category, each with its categories. */
     public List<Group> groups() {
         List<Row> rows = jdbc.sql(SELECT)

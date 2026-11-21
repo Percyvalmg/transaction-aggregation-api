@@ -57,6 +57,15 @@ class ApiExceptionHandlerTest {
     }
 
     @Test
+    void anUnknownCategoryIsUnprocessableWithNoExtraMember() {
+        ResponseEntity<Object> response = handler.unknownCategory(new UnknownCategoryException(), request);
+
+        assertFixedProblem(response, ProblemCode.UNKNOWN_CATEGORY);
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
+        assertThat(((ProblemDetail) response.getBody()).getProperties()).isNullOrEmpty();
+    }
+
+    @Test
     void springsTypeMismatchOfAParameterNamesItWithoutItsValue() throws Exception {
         MethodArgumentTypeMismatchException mismatch = new MethodArgumentTypeMismatchException(
                 "s3cr3t", Integer.class, "limit", null, new NumberFormatException("s3cr3t"));

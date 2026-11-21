@@ -10,7 +10,7 @@ import org.springframework.transaction.support.TransactionOperations;
  * The only writer of the read model and of the daily rollups (AD-9). In one database transaction it
  * locks the row, applies the transition from the state before to the state after, and, only when
  * they differ, writes the row and the rollup change between them. Every transition (ingested,
- * categorised, and the override to come) goes through here, so the rollups follow the read model.
+ * categorised, and the customer's override) goes through here, so the rollups follow the read model.
  */
 public class ApplyTransition {
 

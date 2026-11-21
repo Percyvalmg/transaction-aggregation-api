@@ -111,7 +111,7 @@ event that was already applied changes nothing.
 
 ### Removing an override
 
-A customer's category override (`PUT /transactions/{id}/category`, Story 5.4, not built yet) is
+A customer's category override (`PUT /transactions/{id}/category`, Story 5.4) is
 stored on the transaction row and cannot be removed: there is no override history and the
 rule-based category it replaced is not kept. Removing an
 override needs `query-api` to keep the latest rule-based result beside the override, so that removal

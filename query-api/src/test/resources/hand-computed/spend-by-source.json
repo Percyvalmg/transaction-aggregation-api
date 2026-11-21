@@ -13,10 +13,10 @@
     },
     {
       "currency": "ZAR",
-      "totalSpend": "1644.3850",
+      "totalSpend": "1669.3850",
       "awaitingCategorisation": "42.4200",
       "sources": [
-        { "source": "CARD", "spend": "260.0001", "awaitingCategorisation": "42.4200" },
+        { "source": "CARD", "spend": "285.0001", "awaitingCategorisation": "42.4200" },
         { "source": "EFT", "spend": "1200.0000", "awaitingCategorisation": "0.0000" },
         { "source": "CASH_VOUCHER", "spend": "75.5050", "awaitingCategorisation": "0.0000" },
         { "source": "POS", "spend": "108.8799", "awaitingCategorisation": "0.0000" }

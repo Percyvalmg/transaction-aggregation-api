@@ -216,12 +216,14 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-2-a-customer-retrieves-spend-by-category-and-group.md`
   summary: `OVERRIDDEN` debits count toward spend through their rollup category like `CATEGORISED` ones, but no test drives an override, since the override transition is Story 5.4's (low).
   evidence: `RollupKey.of` keys every non-`PENDING` row by its category whatever the status; 5.4 should add an override case to `SpendByCategoryApiIT` beside its reconciliation extension.
+  status: closed by Story 5.4 (2026-11-21): `SpendByCategoryApiIT.anOverriddenDebitCountsUnderTheCategoryTheCustomerChoseAndALaterCategorisationDoesNotMoveIt` overrides a debit out of `TRANSFERS`, one into it and a pending one, then sends later categorisations; `RollupReconciliationIT` generates overrides among the events and races them against categorisations.
 
 ## Story 4.4 (2026-11-21)
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-4-aggregates-match-hand-computed-totals.md`
   summary: The hand-computed data set has no `OVERRIDDEN` transaction; once Story 5.4 adds the override transition, add an overridden row (for example a debit moved into or out of `TRANSFERS`) to `hand-computed/transactions.csv` and rework the expected files by hand (low).
   evidence: The override transition does not exist yet; 4.2's deferred item already asks 5.4 for an override case in `SpendByCategoryApiIT`.
+  status: closed by Story 5.4 (2026-11-21): `transactions.csv` gains an `override` column and T13 (UTILITIES overridden to `TRANSFERS`) and T14 (pending, overridden to UTILITIES), each followed by a rule set 2 categorisation that must change nothing; the expected files and `workings.txt` were reworked by hand.
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-4-aggregates-match-hand-computed-totals.md`
   summary: `AggregatesMatchTransactionsIT` reconciles range totals per currency, not each period, against the list (low).
   evidence: The story's e2e criterion is per currency over the range; per-period agreement is covered against hand-computed figures by `HandComputedAggregatesApiIT` (day, week and month).
@@ -231,6 +233,22 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-7-2-the-docs-tell-the-production-story.md`
   summary: The docs mark the category override (Story 5.4) and text search (Story 5.3) as not built; whichever of those stories merges must update `docs/c4/context.md`, `docs/c4/container.md` (query-api row), `docs/production.md` ("Removing an override", "A trigram index for search") and ADR 0017's status line (low).
   evidence: Story 5.4 is being built in parallel and Story 5.3 has not started; on `main` at 360d8a3 `query-api` has no `PUT /transactions/{id}/category` and no `q` parameter, so the docs say so.
+  status: partly closed by Story 5.4 (2026-11-21): `docs/c4/context.md`, `docs/c4/container.md` and `docs/production.md` ("Removing an override") now describe the override as built; the search notes (container row, production "A trigram index for search", ADR 0017 status) stay open for Story 5.3.
 - source_spec: `_bmad-output/implementation-artifacts/spec-7-2-the-docs-tell-the-production-story.md`
   summary: Nothing checks that `docs/c4` and `docs/adr` still match the code; Story 7.2 corrected drift by reading the code, and the next change can reintroduce it (low).
   evidence: Drift found by hand in Story 7.2: the container diagram had no OTLP backend, short topic names and no dead-letter topics, and described overrides as built; ADR 0005 did not mention outbox row parking (V3). Only `docs/openapi` and `docs/problem-types.md` have tests.
+
+## Story 5.4 (2026-11-21)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-4-a-customer-overrides-a-category-and-it-sticks.md`
+  summary: Overrides keep no history and cannot be removed (back to the rule set's category); both are named future work in the README (low).
+  evidence: Epic 5 decision: "no override history and no way to remove an override in this build". A removal would be a transition back to `CATEGORISED` with the stored `ruleset_version`, which the row keeps; a history needs its own table.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-4-a-customer-overrides-a-category-and-it-sticks.md`
+  summary: `overridden_at` set exactly when the status is `OVERRIDDEN` is checked only in `ReadTransaction`, not by a database constraint, so a row written around the use case (a manual fix, a future migration) could break it and every read of that row would fail with `500` (low).
+  evidence: The story's criterion is that V8 adds only the column; `ReadModelMigrationIT.theOverrideTimeComesWithNoConstraintOfItsOwn` pins that. A later migration may add `check ((categorisation_status = 'OVERRIDDEN') = (overridden_at is not null))`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-4-a-customer-overrides-a-category-and-it-sticks.md`
+  summary: A row's `ruleset_version` after an override depends on the order of the race: an override applied before a categorisation keeps the older version, one applied after keeps the newer, though category, status and rollups are the same either way (low).
+  evidence: AC "an OVERRIDDEN transaction is unchanged by any TransactionCategorised event"; the version is not shown by the API and only matters to a future "remove the override" (see the first item).
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-4-a-customer-overrides-a-category-and-it-sticks.md`
+  summary: No end-to-end test overrides a category on the running stack (low).
+  evidence: The override is local to query-api (no event, no other service); `CategoryOverrideApiIT` drives it over HTTP with signed tokens against a real database, and `HandComputedAggregatesApiIT` checks the aggregates. An e2e case would add a Keycloak-token write to `e2e-tests`.

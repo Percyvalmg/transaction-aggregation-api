@@ -127,6 +127,29 @@ class SpendByCategoryApiIT {
     }
 
     @Test
+    void anOverriddenDebitCountsUnderTheCategoryTheCustomerChoseAndALaterCategorisationDoesNotMoveIt()
+            throws Exception {
+        UUID customer = UUID.randomUUID();
+        ReadTransaction outOfTransfers = categorise(ingest(customer, "ZAR", DEBIT, "12", "2026-11-02T08:00:00Z"),
+                "TRANSFERS");
+        ReadTransaction intoTransfers = categorise(ingest(customer, "ZAR", DEBIT, "30", "2026-11-03T08:00:00Z"),
+                "UTILITIES");
+        ReadTransaction pending = ingest(customer, "ZAR", DEBIT, "4", "2026-11-04T08:00:00Z");
+        assertThat(blocks(spend(customer, NOVEMBER))).containsExactly("ZAR spend 30.00 awaiting 4.00");
+
+        override(outOfTransfers, "INSURANCE");
+        override(intoTransfers, "TRANSFERS");
+        override(pending, "UTILITIES");
+        categorise(outOfTransfers, "TRANSFERS");
+        applyTransition.apply(Transition.categorised(pending.categorised("RENT_AND_PREMISES", 2)));
+
+        JsonNode body = spend(customer, NOVEMBER);
+        assertThat(blocks(body)).containsExactly("ZAR spend 16.00 awaiting 0.00");
+        assertThat(groups(body, "ZAR")).containsExactly(
+                "OPERATING Operating 16.00 [UTILITIES Utilities 4.00, INSURANCE Insurance 12.00]");
+    }
+
+    @Test
     void eachCurrencyHasItsOwnBlockAndNoFigureAddsCurrencies() throws Exception {
         UUID customer = UUID.randomUUID();
         categorise(ingest(customer, "ZAR", DEBIT, "40", "2026-11-02T08:00:00Z"), "UTILITIES");
@@ -248,8 +271,14 @@ class SpendByCategoryApiIT {
         return transaction;
     }
 
-    private static void categorise(ReadTransaction ingested, String category) {
+    private static ReadTransaction categorise(ReadTransaction ingested, String category) {
         applyTransition.apply(Transition.categorised(ingested.categorised(category, 1)));
+        return ingested;
+    }
+
+    private static void override(ReadTransaction ingested, String category) {
+        applyTransition.apply(Transition.overridden(
+                ingested.transactionId(), ingested.customerId(), category, Instant.parse("2026-11-21T08:00:00Z")));
     }
 
     private static JsonNode spend(UUID customer, String query) throws Exception {

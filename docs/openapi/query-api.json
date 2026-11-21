@@ -13,6 +13,143 @@
     "bearer" : [ ]
   } ],
   "paths" : {
+    "/transactions/{id}/category" : {
+      "put" : {
+        "tags" : [ "Transactions" ],
+        "summary" : "Set the category of one of my transactions",
+        "description" : "Sets the category I choose, whatever the transaction's status (PENDING included): it becomes OVERRIDDEN, every aggregate counts it under that category, and no later categorisation changes it. Choosing the category it is already overridden to changes nothing. There is no history of overrides and no way to remove one.",
+        "operationId" : "overrideCategory",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "description" : "The transaction's id; anything but a UUID is a bad-request.",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "API-Version",
+          "in" : "header",
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "1" ]
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CategoryOverrideRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "The transaction with the category I chose.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TransactionView"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found: no transaction of mine has this id, whether or not another customer's has",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415" : {
+            "description" : "unsupported-media-type: the body is not application/json",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "unknown-category: the category code is not in the taxonomy",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "invalid-parameter, unsupported-api-version or bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "unauthenticated: no valid bearer token",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "forbidden: the token has no customer_id claim holding a lower-case UUID",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "406" : {
+            "description" : "not-acceptable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "internal-error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "service-unavailable: the database or the token key set is out of reach; retry later",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/transactions" : {
       "get" : {
         "tags" : [ "Transactions" ],
@@ -856,6 +993,19 @@
   },
   "components" : {
     "schemas" : {
+      "CategoryOverrideRequest" : {
+        "type" : "object",
+        "description" : "The category I choose for the transaction.",
+        "properties" : {
+          "categoryCode" : {
+            "type" : "string",
+            "description" : "A category code of GET /categories, TRANSFERS and UNCATEGORISED included.",
+            "example" : "INSURANCE",
+            "minLength" : 1
+          }
+        },
+        "required" : [ "categoryCode" ]
+      },
       "CategoryView" : {
         "type" : "object",
         "properties" : {
@@ -867,22 +1017,6 @@
           }
         },
         "required" : [ "code", "name" ]
-      },
-      "TransactionPage" : {
-        "type" : "object",
-        "properties" : {
-          "items" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/TransactionView"
-            }
-          },
-          "nextCursor" : {
-            "type" : [ "string", "null" ],
-            "description" : "Opaque; pass it as `cursor` for the next page. Null on the last page."
-          }
-        },
-        "required" : [ "items", "nextCursor" ]
       },
       "TransactionView" : {
         "type" : "object",
@@ -943,6 +1077,22 @@
           }
         },
         "required" : [ "amount", "categorisationStatus", "category", "currency", "description", "direction", "group", "id", "maskedCardRef", "source", "transactedAt" ]
+      },
+      "TransactionPage" : {
+        "type" : "object",
+        "properties" : {
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TransactionView"
+            }
+          },
+          "nextCursor" : {
+            "type" : [ "string", "null" ],
+            "description" : "Opaque; pass it as `cursor` for the next page. Null on the last page."
+          }
+        },
+        "required" : [ "items", "nextCursor" ]
       },
       "TaxonomyCategoryView" : {
         "type" : "object",

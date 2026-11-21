@@ -14,11 +14,11 @@
     },
     {
       "currency": "ZAR",
-      "totalSpend": "1644.3850",
+      "totalSpend": "1669.3850",
       "awaitingCategorisation": "42.4200",
       "periods": [
         { "start": "2026-10-30", "end": "2026-10-31", "spend": "1535.5051", "awaitingCategorisation": "0.0000" },
-        { "start": "2026-11-01", "end": "2026-11-02", "spend": "108.8799", "awaitingCategorisation": "42.4200" }
+        { "start": "2026-11-01", "end": "2026-11-02", "spend": "133.8799", "awaitingCategorisation": "42.4200" }
       ]
     }
   ]

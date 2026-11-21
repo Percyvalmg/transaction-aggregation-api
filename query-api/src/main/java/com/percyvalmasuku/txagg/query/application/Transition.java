@@ -2,6 +2,8 @@ package com.percyvalmasuku.txagg.query.application;
 
 import com.percyvalmasuku.txagg.query.domain.CategorisationStatus;
 import com.percyvalmasuku.txagg.query.domain.ReadTransaction;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -9,7 +11,7 @@ import java.util.UUID;
 /**
  * One change of one read-model transaction, from its state before to its state after (AD-9). It
  * computes and never writes: {@link ApplyTransition} locks the row, applies the transition and
- * writes the result. Epic 5 adds the override here.
+ * writes the result.
  */
 public interface Transition {
 
@@ -79,6 +81,41 @@ public interface Transition {
                     return stored;
                 }
                 return stored.categorised(arrived.categoryCode(), arrived.rulesetVersion());
+            }
+        };
+    }
+
+    /**
+     * A customer's override of the category (FR19, FR20, AD-7): the row of {@code customerId} takes
+     * {@code categoryCode}, status {@code OVERRIDDEN} and {@code at}, whatever it held before. A row
+     * that is absent or another customer's is left as it is (AD-10), and so is one already
+     * overridden to the same code: repeating an override changes nothing.
+     *
+     * @param at when the customer chose; kept to the microsecond, as the database stores it
+     */
+    static Transition overridden(UUID transactionId, UUID customerId, String categoryCode, Instant at) {
+        Objects.requireNonNull(transactionId, "transactionId");
+        Objects.requireNonNull(customerId, "customerId");
+        Objects.requireNonNull(categoryCode, "categoryCode");
+        Instant chosenAt = Objects.requireNonNull(at, "at").truncatedTo(ChronoUnit.MICROS);
+        return new Transition() {
+            @Override
+            public UUID transactionId() {
+                return transactionId;
+            }
+
+            @Override
+            public Optional<ReadTransaction> apply(Optional<ReadTransaction> before) {
+                return before.map(this::applyTo);
+            }
+
+            private ReadTransaction applyTo(ReadTransaction stored) {
+                boolean unchanged = stored.status() == CategorisationStatus.OVERRIDDEN
+                        && stored.categoryCode().equals(categoryCode);
+                if (!stored.customerId().equals(customerId) || unchanged) {
+                    return stored;
+                }
+                return stored.overridden(categoryCode, chosenAt);
             }
         };
     }

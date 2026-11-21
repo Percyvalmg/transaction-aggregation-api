@@ -30,7 +30,9 @@ import tools.jackson.databind.json.JsonMapper;
  * The four aggregate endpoints against totals worked out by hand (Story 4.4). The data set is
  * {@code hand-computed/transactions.csv}; the expected responses beside it were written by hand
  * ({@code workings.txt} shows the arithmetic), never produced by the code under test. Every amount
- * must equal the hand-computed one to four decimal places, and every other field exactly.
+ * must equal the hand-computed one to four decimal places, and every other field exactly. Story 5.4
+ * added customer overrides: such a transaction counts under the category the customer chose, and a
+ * categorised event arriving after the override changes nothing.
  */
 class HandComputedAggregatesApiIT {
 
@@ -41,7 +43,7 @@ class HandComputedAggregatesApiIT {
     private static final String FIRST_DAY = "from=2026-10-30&to=2026-10-30";
     private static final Pattern DECIMAL = Pattern.compile("-?\\d+\\.\\d+");
     private static final int PLACES = 4;
-    private static final int COLUMNS = 9;
+    private static final int COLUMNS = 10;
     private static final LocalDate FIRST = LocalDate.parse("2026-10-30");
     private static final LocalDate LAST = LocalDate.parse("2026-11-02");
 
@@ -103,6 +105,10 @@ class HandComputedAggregatesApiIT {
                         && row.direction() == ReadTransaction.Direction.CREDIT)
                 .as("pending credit").anyMatch(row -> row.category().isEmpty()
                         && row.direction() == ReadTransaction.Direction.CREDIT)
+                .as("debit overridden out of spend into TRANSFERS").anyMatch(row -> row.override().equals("TRANSFERS")
+                        && !row.category().isEmpty() && row.direction() == ReadTransaction.Direction.DEBIT)
+                .as("pending debit overridden").anyMatch(row -> !row.override().isEmpty()
+                        && row.category().isEmpty() && row.direction() == ReadTransaction.Direction.DEBIT)
                 .as("before the range").anyMatch(row -> businessDate(row).isBefore(FIRST))
                 .as("after the range").anyMatch(row -> businessDate(row).isAfter(LAST))
                 .as("01:00 in Johannesburg, the UTC date the day before").anyMatch(row -> {
@@ -122,6 +128,13 @@ class HandComputedAggregatesApiIT {
         applyTransition.apply(Transition.ingested(ingested));
         if (!row.category().isEmpty()) {
             applyTransition.apply(Transition.categorised(ingested.categorised(row.category(), 1)));
+        }
+        if (!row.override().isEmpty()) {
+            applyTransition.apply(Transition.overridden(
+                    ingested.transactionId(), customer, row.override(), Instant.parse("2026-11-03T08:00:00Z")));
+            // A later rule set's categorisation, of the old category or "no rule matched", must not undo it.
+            String later = row.category().isEmpty() ? "UNCATEGORISED" : row.category();
+            applyTransition.apply(Transition.categorised(ingested.categorised(later, 2)));
         }
     }
 
@@ -179,10 +192,13 @@ class HandComputedAggregatesApiIT {
         }
     }
 
-    /** One line of {@code transactions.csv}; an empty category leaves the transaction pending. */
+    /**
+     * One line of {@code transactions.csv}; an empty category leaves the transaction pending, an empty
+     * override leaves it as the categoriser decided.
+     */
     private record Row(
             ReadTransaction.Source source, String currency, ReadTransaction.Direction direction, String amount,
-            Instant transactedAt, String category, boolean late) {
+            Instant transactedAt, String category, String override, boolean late) {
 
         static Row parse(String line) {
             String[] cells = line.split(",", -1);
@@ -190,11 +206,11 @@ class HandComputedAggregatesApiIT {
                 throw new IllegalArgumentException(COLUMNS + " columns expected: " + line);
             }
             return new Row(ReadTransaction.Source.valueOf(cells[1]), cells[2],
-                    ReadTransaction.Direction.valueOf(cells[3]), cells[4], Instant.parse(cells[5]), cells[6],
-                    switch (cells[7]) {
+                    ReadTransaction.Direction.valueOf(cells[3]), cells[4], Instant.parse(cells[5]), cells[6], cells[7],
+                    switch (cells[8]) {
                         case "initial" -> false;
                         case "late" -> true;
-                        default -> throw new IllegalArgumentException("arrival " + cells[7]);
+                        default -> throw new IllegalArgumentException("arrival " + cells[8]);
                     });
         }
     }

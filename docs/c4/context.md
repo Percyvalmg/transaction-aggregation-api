@@ -12,7 +12,7 @@ flowchart TB
   FUT["Fraud or rules engine<br/>future consumer, not built"]
 
   CUST -->|signs in| IDP
-  CUST -->|reads transactions and aggregates, requests a sync; overriding a category is not built yet| SYS
+  CUST -->|reads transactions and aggregates, overrides a category, requests a sync| SYS
   OPS -->|observes| SYS
   SYS -->|validates tokens with keys from| IDP
   SYS -->|polls for each customer| SRC
@@ -21,7 +21,7 @@ flowchart TB
 
 | Element | Notes |
 |---|---|
-| Customer | Sees only their own data. Identity comes from the `customer_id` claim in the access token. Overriding a category is designed but not built yet (Story 5.4). |
+| Customer | Sees only their own data. Identity comes from the `customer_id` claim in the access token. They can override the category of their own transactions (Story 5.4). |
 | Transaction sources | Four systems with different payload shapes and pagination. All are mocks; all data is synthetic. |
 | Fraud or rules engine | Named as the next consumer of the categorised event stream. Dotted because it does not exist yet. |
 | Operator | Reads traces and metrics in Grafana, and the health endpoints of the services published on host ports. |

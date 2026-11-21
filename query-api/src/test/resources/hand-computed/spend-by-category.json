@@ -17,7 +17,7 @@
     },
     {
       "currency": "ZAR",
-      "totalSpend": "1644.3850",
+      "totalSpend": "1669.3850",
       "awaitingCategorisation": "42.4200",
       "groups": [
         {
@@ -27,10 +27,10 @@
           ]
         },
         {
-          "code": "OPERATING", "name": "Operating", "total": "1318.8900",
+          "code": "OPERATING", "name": "Operating", "total": "1343.8900",
           "categories": [
             { "code": "RENT_AND_PREMISES", "name": "Rent & premises", "total": "1200.0000" },
-            { "code": "UTILITIES", "name": "Utilities", "total": "88.8800" },
+            { "code": "UTILITIES", "name": "Utilities", "total": "113.8800" },
             { "code": "TELECOMS_AND_INTERNET", "name": "Telecoms & internet", "total": "19.9999" },
             { "code": "FUEL_AND_TRANSPORT", "name": "Fuel & transport", "total": "10.0101" }
           ]

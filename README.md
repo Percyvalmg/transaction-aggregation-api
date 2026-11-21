@@ -106,7 +106,7 @@ in its description. Each item of `GET /transactions` has one of three `categoris
 | --- | --- | --- |
 | `PENDING` | Awaiting categorisation: the transaction is stored and listed, but the categoriser has not decided yet. | `null` |
 | `CATEGORISED` | Decided by the rules. | code and name; `UNCATEGORISED` when no rule matched |
-| `OVERRIDDEN` | The customer chose the category; no rule ever changes it. Nothing sets it yet (overrides come later). | code and name |
+| `OVERRIDDEN` | The customer chose the category; no rule ever changes it. Set by `PUT /transactions/{id}/category` (see below). | code and name |
 
 Awaiting categorisation and Uncategorised are different things. `PENDING` says nothing about the
 transaction: the categoriser has not seen it yet, and it gets a category as soon as it does.
@@ -162,10 +162,40 @@ A refused filter is a `400` `invalid-parameter` problem whose `parameter` member
 `nextCursor` holds a fingerprint of the filters it was listed under: send it with the same filters
 (the page size may change), or it is refused naming `cursor`.
 
+## Overriding a category
+
+A customer can set the category of one of their transactions with
+`PUT /transactions/{id}/category` and a body `{"categoryCode": "<code>"}`, any code of
+`GET /categories`, `TRANSFERS` and `UNCATEGORISED` included, whatever the transaction's status
+(a `PENDING` one too). The answer is `200` with the transaction as `GET /transactions/{id}` shows
+it, now `"categorisationStatus":"OVERRIDDEN"`. With `TOKEN` and `ID` from steps 2 and 3 of
+[Run it](#run-it):
+
+```sh
+curl -s -X PUT "http://localhost:8080/transactions/$ID/category" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"categoryCode":"INSURANCE"}'
+# {"id":"…",…,"categorisationStatus":"OVERRIDDEN","category":{"code":"INSURANCE","name":"Insurance"},
+#  "group":{"code":"OPERATING","name":"Operating"}}
+```
+
+The override sticks: no categorisation that arrives later, first time or redelivered, under any
+rule-set version, changes it. Choosing the category a transaction already has from the rules still
+makes it `OVERRIDDEN`, so a later rule set cannot move it. Overriding again with another code
+replaces it; with the code it is already overridden to, it changes nothing. A code not in the
+taxonomy is `422 unknown-category`, a missing or malformed body `400 bad-request`, and another
+customer's id `404`, exactly as an id nobody has; the body is checked before the id is looked up,
+so a bad code is `422` whoever owns the id. In each case the transaction is unchanged. The row keeps
+only the current choice and when that code was chosen (`overridden_at`, not shown by the API): there
+is no history of overrides and no way to remove one in this build, both future work. The change goes through the same use case as the events (`ApplyTransition`): the row
+is locked, and the row and the aggregates' rollups change in one database transaction, so an
+override racing a categorisation ends overridden whichever comes first.
+
 ## Aggregates
 
 Aggregates are computed from daily rollups that `query-api` keeps in the same database transaction
-as each transaction it stores or categorises, so they agree with `GET /transactions`. A day is the
+as each transaction it stores, categorises or a customer overrides, so they agree with
+`GET /transactions`; an overridden transaction counts under the category the customer chose. A day is the
 business date stored with each transaction when it arrives, its date in `TXAGG_BUSINESS_ZONE`
 (`Africa/Johannesburg` by default; changing it later does not re-date stored transactions): a
 transaction at 01:00 Johannesburg time counts toward that Johannesburg date, not the UTC date before
@@ -195,7 +225,8 @@ Spend is debits only, categorised in any category that is not excluded from spen
 (money moved between the customer's own accounts) is in no spend figure, `UNCATEGORISED` (no rule
 matched) counts, and credits never do. Debits still awaiting categorisation are reported as
 `awaitingCategorisation` beside `totalSpend` and are inside no category, group or total; once the
-categoriser catches up, the amount moves into its category. Spend by category lists, per currency,
+categoriser catches up, or the customer overrides the category, the amount moves into its
+category. A debit overridden to `TRANSFERS` leaves every spend figure. Spend by category lists, per currency,
 the category groups with spend in the range in the taxonomy's display order, each with its `total`
 and its categories (only those with spend), so a group total is the sum of its categories and
 `totalSpend` the sum of the groups:
@@ -231,7 +262,8 @@ categorised `TRANSFERS` plus `awaitingCategorisation`, and `inflow` is the sum o
 `HandComputedAggregatesApiIT` checks all four endpoints, to four decimal places, against totals
 worked out by hand for a fixed data set in two currencies
 ([`query-api/src/test/resources/hand-computed`](query-api/src/test/resources/hand-computed), with
-the arithmetic in `workings.txt`), including a 01:00 Johannesburg transaction and a late arrival;
+the arithmetic in `workings.txt`), including a 01:00 Johannesburg transaction, a late arrival, and
+two overrides (a debit moved into `TRANSFERS` and a pending one moved into a category);
 the end-to-end `AggregatesMatchTransactionsIT` checks the same identities against
 `GET /transactions` for each demo customer on the running stack.
 

@@ -38,6 +38,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return problem(ProblemCode.INVALID_PARAMETER, ex.parameter(), HttpHeaders.EMPTY, request);
     }
 
+    @ExceptionHandler(UnknownCategoryException.class)
+    ResponseEntity<Object> unknownCategory(UnknownCategoryException ex, WebRequest request) {
+        return problem(ProblemCode.UNKNOWN_CATEGORY, null, HttpHeaders.EMPTY, request);
+    }
+
     /** Anything else is a failure of the service; security exceptions go back to Spring Security. */
     @ExceptionHandler(Exception.class)
     ResponseEntity<Object> unexpected(Exception ex, WebRequest request) {

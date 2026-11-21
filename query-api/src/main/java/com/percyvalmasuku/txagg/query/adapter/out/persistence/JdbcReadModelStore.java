@@ -6,6 +6,7 @@ import com.percyvalmasuku.txagg.query.domain.ReadTransaction;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -21,7 +22,7 @@ public class JdbcReadModelStore implements ReadModelStore {
     static final String COLUMNS = """
             transaction_id, customer_id, source, source_txn_id, amount, currency, direction, transacted_at,
             business_date, description, mcc, masked_card_ref, category_code, categorisation_status,
-            ruleset_version""";
+            ruleset_version, overridden_at""";
 
     private final JdbcClient jdbc;
 
@@ -44,7 +45,7 @@ public class JdbcReadModelStore implements ReadModelStore {
                         values (
                             :transactionId, :customerId, :source, :sourceTxnId, :amount, :currency, :direction,
                             :transactedAt, :businessDate, :description, :mcc, :maskedCardRef, :categoryCode,
-                            :status, :rulesetVersion)
+                            :status, :rulesetVersion, :overriddenAt)
                         on conflict (transaction_id) do nothing
                         """), row)
                         .update()
@@ -60,7 +61,7 @@ public class JdbcReadModelStore implements ReadModelStore {
                                transacted_at = :transactedAt, business_date = :businessDate,
                                description = :description, mcc = :mcc, masked_card_ref = :maskedCardRef,
                                category_code = :categoryCode, categorisation_status = :status,
-                               ruleset_version = :rulesetVersion
+                               ruleset_version = :rulesetVersion, overridden_at = :overriddenAt
                          where transaction_id = :transactionId
                         """), row)
                 .update();
@@ -85,7 +86,9 @@ public class JdbcReadModelStore implements ReadModelStore {
                 .param("maskedCardRef", row.maskedCardRef(), Types.VARCHAR)
                 .param("categoryCode", row.categoryCode(), Types.VARCHAR)
                 .param("status", row.status().name())
-                .param("rulesetVersion", row.rulesetVersion(), Types.INTEGER);
+                .param("rulesetVersion", row.rulesetVersion(), Types.INTEGER)
+                .param("overriddenAt", row.overriddenAt() == null ? null : row.overriddenAt().atOffset(ZoneOffset.UTC),
+                        Types.TIMESTAMP_WITH_TIMEZONE);
     }
 
     static ReadTransaction row(ResultSet rs) throws SQLException {
@@ -104,6 +107,11 @@ public class JdbcReadModelStore implements ReadModelStore {
                 rs.getString("masked_card_ref"),
                 rs.getString("category_code"),
                 CategorisationStatus.valueOf(rs.getString("categorisation_status")),
-                rs.getObject("ruleset_version", Integer.class));
+                rs.getObject("ruleset_version", Integer.class),
+                instant(rs.getObject("overridden_at", OffsetDateTime.class)));
+    }
+
+    private static Instant instant(OffsetDateTime value) {
+        return value == null ? null : value.toInstant();
     }
 }
