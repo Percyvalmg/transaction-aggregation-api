@@ -3,10 +3,9 @@ package com.percyvalmasuku.txagg.ingestion.adapter.in.rest;
 import org.springframework.http.HttpStatus;
 
 /**
- * Every problem type {@code ingestion-service} answers with: those of {@code query-api}, listed in
- * {@code docs/problem-types.md}, and {@link #TOO_MANY_REQUESTS}, which only a sync answers with and
- * which Story 6.3 lists there when the document covers both services.
- * The title and detail are fixed per code: neither ever repeats a value the caller sent.
+ * Every problem type {@code ingestion-service} answers with, listed in {@code docs/problem-types.md}:
+ * those of {@code query-api}, with the same titles and details, and {@link #TOO_MANY_REQUESTS},
+ * which only a sync answers with. The title and detail are fixed per code: neither ever repeats a value the caller sent.
  */
 public enum ProblemCode {
     BAD_REQUEST("bad-request", HttpStatus.BAD_REQUEST, "Bad request",

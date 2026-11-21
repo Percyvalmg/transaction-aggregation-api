@@ -84,10 +84,11 @@ jobs:
           ./mvnw -B -ntp verify -DskipUnitTests=true
           -Dit.test='*IT,!*ApiIT' -Dfailsafe.failIfNoSpecifiedTests=false
 
-      # Over HTTP with signed test tokens, no Keycloak. -am builds contracts, which query-api needs.
+      # Over HTTP with signed test tokens, no Keycloak. -am builds contracts, which both services need.
+      # ingestion-service's SyncApiIT also checks its committed OpenAPI description.
       - name: API tests
         run: >-
-          ./mvnw -B -ntp verify -pl query-api -am -DskipUnitTests=true
+          ./mvnw -B -ntp verify -pl query-api,ingestion-service -am -DskipUnitTests=true
           -Dit.test='*ApiIT' -Dfailsafe.failIfNoSpecifiedTests=false
 
       # The end-to-end override switches the mock's generator off, so card totals stay fixed while
