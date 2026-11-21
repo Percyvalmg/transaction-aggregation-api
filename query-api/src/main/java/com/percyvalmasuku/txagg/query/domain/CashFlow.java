@@ -1,12 +1,8 @@
 package com.percyvalmasuku.txagg.query.domain;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.TreeMap;
 
 /**
  * The cash flow of one currency (FR28, AD-9): the money in (credits) and out (debits) over a range
@@ -44,10 +40,10 @@ public record CashFlow(String currency, Flow total, List<PeriodFlow> periods) {
             return new Flow(inflow.add(other.inflow), outflow.add(other.outflow));
         }
 
-        static Flow of(ReadTransaction.Direction direction, BigDecimal amount) {
-            return direction == ReadTransaction.Direction.CREDIT
-                    ? new Flow(amount, BigDecimal.ZERO)
-                    : new Flow(BigDecimal.ZERO, amount);
+        static Flow of(DailyTotal total) {
+            return total.direction() == ReadTransaction.Direction.CREDIT
+                    ? new Flow(total.amount(), BigDecimal.ZERO)
+                    : new Flow(BigDecimal.ZERO, total.amount());
         }
     }
 
@@ -63,40 +59,9 @@ public record CashFlow(String currency, Flow total, List<PeriodFlow> periods) {
     public static List<CashFlow> of(DateRange range, Granularity granularity, List<DailyTotal> totals) {
         Objects.requireNonNull(range, "range");
         List<Period> periods = range.periods(granularity);
-        Map<String, Flow[]> byCurrency = new TreeMap<>();
-        for (DailyTotal total : totals) {
-            Flow[] flows = byCurrency.computeIfAbsent(total.currency(), currency -> zeros(periods.size()));
-            int index = indexOf(periods, total);
-            flows[index] = flows[index].plus(Flow.of(total.direction(), total.amount()));
-        }
-        List<CashFlow> blocks = new ArrayList<>();
-        byCurrency.forEach((currency, flows) -> {
-            List<PeriodFlow> series = new ArrayList<>(flows.length);
-            Flow sum = Flow.ZERO;
-            for (int i = 0; i < flows.length; i++) {
-                series.add(new PeriodFlow(periods.get(i), flows[i]));
-                sum = sum.plus(flows[i]);
-            }
-            blocks.add(new CashFlow(currency, sum, series));
-        });
-        return blocks;
-    }
-
-    /** Periods are in order and without gaps, so the first one that ends on or after the date holds it. */
-    private static int indexOf(List<Period> periods, DailyTotal total) {
-        int index = 0;
-        while (index < periods.size() && periods.get(index).end().isBefore(total.businessDate())) {
-            index++;
-        }
-        if (index == periods.size() || !periods.get(index).contains(total.businessDate())) {
-            throw new IllegalArgumentException("a daily total lies outside the range");
-        }
-        return index;
-    }
-
-    private static Flow[] zeros(int size) {
-        Flow[] flows = new Flow[size];
-        Arrays.fill(flows, Flow.ZERO);
-        return flows;
+        return PeriodSums.of(periods, totals, Flow::of, Flow.ZERO, Flow::plus).stream()
+                .map(series -> new CashFlow(series.currency(), series.total(),
+                        PeriodSums.pair(periods, series.perPeriod(), PeriodFlow::new)))
+                .toList();
     }
 }

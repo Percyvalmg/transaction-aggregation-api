@@ -16,6 +16,12 @@ final class AggregateParameters {
     static final String TO = "to";
     static final String GRANULARITY = "granularity";
 
+    static final String FROM_DESCRIPTION = "First business date, inclusive (ISO date).";
+    static final String TO_DESCRIPTION = "Last business date, inclusive (ISO date); not before from, and at most "
+            + DateRange.MAX_DAYS + " days counted inclusively.";
+    static final String GRANULARITY_DESCRIPTION =
+            "Period length: a day, an ISO week (Monday to Sunday) or a calendar month.";
+
     private AggregateParameters() {}
 
     /** A business date is a four-digit year: wider ISO years parse but PostgreSQL cannot hold them all. */
