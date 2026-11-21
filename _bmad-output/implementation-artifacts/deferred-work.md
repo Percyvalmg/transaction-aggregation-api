@@ -69,6 +69,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-8-the-reviewer-walkthrough-passes-end-to-end.md`
   summary: ARCHITECTURE-SPINE Open Questions row 2 (contract tests against the packaged mock image) is answered in CI but not marked closed.
   evidence: CI builds the images before "Integration and contract tests", and `CardSourceContractIT` runs on the mock image. Row 1 has a "Closed by Story 1.8" note and row 2 has none. This is a planning-document edit, so it was left out of the code fix.
+  status: closed by Story 7.2 (2026-11-21): the spine's Open Questions row 2 now says it is closed, naming the CI step order and the four `*SourceContractIT` tests that run against the `mock-sources` image.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-2-1-eft-and-bank-transfer-transactions-flow.md`
   summary: `*PropertiesTest` defaults tests bind a hand-copied map instead of the packaged `application.yaml`, so EFT/card/outbox/topic defaults are never really checked.
@@ -224,3 +225,12 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-4-aggregates-match-hand-computed-totals.md`
   summary: `AggregatesMatchTransactionsIT` reconciles range totals per currency, not each period, against the list (low).
   evidence: The story's e2e criterion is per currency over the range; per-period agreement is covered against hand-computed figures by `HandComputedAggregatesApiIT` (day, week and month).
+
+## Story 7.2 (2026-11-21)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-2-the-docs-tell-the-production-story.md`
+  summary: The docs mark the category override (Story 5.4) and text search (Story 5.3) as not built; whichever of those stories merges must update `docs/c4/context.md`, `docs/c4/container.md` (query-api row), `docs/production.md` ("Removing an override", "A trigram index for search") and ADR 0017's status line (low).
+  evidence: Story 5.4 is being built in parallel and Story 5.3 has not started; on `main` at 360d8a3 `query-api` has no `PUT /transactions/{id}/category` and no `q` parameter, so the docs say so.
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-2-the-docs-tell-the-production-story.md`
+  summary: Nothing checks that `docs/c4` and `docs/adr` still match the code; Story 7.2 corrected drift by reading the code, and the next change can reintroduce it (low).
+  evidence: Drift found by hand in Story 7.2: the container diagram had no OTLP backend, short topic names and no dead-letter topics, and described overrides as built; ADR 0005 did not mention outbox row parking (V3). Only `docs/openapi` and `docs/problem-types.md` have tests.

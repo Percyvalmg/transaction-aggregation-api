@@ -505,4 +505,7 @@ It fails when files changed against `origin/main` carry any open issue: bug, vul
 smell. Security hotspots are listed but do not fail it. The SonarQube container (`txagg-sonar`, port
 9009) is kept for the next run. `SKIP_SONAR=1 git push` skips the hook once.
 
-The design is described in `docs/`: the brief, C4 diagrams and architecture decision records.
+The design is described in `docs/`: the [brief](docs/brief.md), [C4 diagrams](docs/c4/context.md),
+[architecture decision records](docs/adr/README.md), the [AWS target and next steps](docs/production.md)
+and [data protection](docs/data-protection.md). The API descriptions are in [docs/openapi](docs/openapi)
+and the problem types in [docs/problem-types.md](docs/problem-types.md).
