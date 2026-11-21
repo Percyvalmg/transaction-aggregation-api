@@ -164,7 +164,9 @@ class CategorisedEventIT {
 
             assertThat(awaitCategorised(event).getCategoryCode()).isEqualTo("TELECOMS_AND_INTERNET");
         } finally {
-            probe.shutdownNow();
+            // shutdown, not shutdownNow: interrupting a probe in flight would record -1 for a service
+            // that was live. The probe's own request timeout bounds the wait.
+            probe.shutdown();
             probe.awaitTermination(10, TimeUnit.SECONDS);
         }
         assertThat(statuses).as("liveness polled throughout").hasSizeGreaterThan(20).containsOnly(200);
