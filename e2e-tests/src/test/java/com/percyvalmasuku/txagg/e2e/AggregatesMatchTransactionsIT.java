@@ -39,16 +39,16 @@ class AggregatesMatchTransactionsIT {
     @ValueSource(strings = {"demo-spaza", "demo-salon", "demo-courier"})
     void aggregatesEqualTheSumsOfTheListedTransactionsPerCurrency(String username) {
         String token = Keycloak.userToken(username);
-        String range = range(WalkthroughIT.allTransactions(token));
+        String range = range(QueryApi.allTransactions(token));
 
         Await.until(username + "'s aggregates match the listed transactions over " + range, DEADLINE, () -> {
-            List<JsonNode> before = WalkthroughIT.allTransactions(token, "&" + range);
+            List<JsonNode> before = QueryApi.allTransactions(token, "&" + range);
             JsonNode cashFlow = aggregate(token, "/aggregates/cash-flow?" + range + "&granularity=month");
             Map<String, JsonNode> spend = Map.of(
                     "by-category", aggregate(token, "/aggregates/spend/by-category?" + range),
                     "by-period", aggregate(token, "/aggregates/spend/by-period?" + range + "&granularity=month"),
                     "by-source", aggregate(token, "/aggregates/spend/by-source?" + range));
-            List<JsonNode> after = WalkthroughIT.allTransactions(token, "&" + range);
+            List<JsonNode> after = QueryApi.allTransactions(token, "&" + range);
             if (!state(before).equals(state(after))) {
                 return false;
             }

@@ -2,7 +2,6 @@ package com.percyvalmasuku.txagg.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -52,8 +51,7 @@ class SourceIsolationE2EIT {
 
     @AfterEach
     void healPos() {
-        HttpResponse<String> response = Stack.delete(faults(FAILED));
-        assertThat(response.statusCode()).as("DELETE %s faults", FAILED).isEqualTo(200);
+        MockSources.heal(FAILED);
     }
 
     @Test
@@ -64,14 +62,11 @@ class SourceIsolationE2EIT {
                 .collect(Collectors.toMap(source -> source, source -> Prometheus.units(source, "failure|rejected")));
         double posFailed = Prometheus.units(FAILED, "failure|rejected");
 
-        HttpResponse<String> failed = Stack.putJson(faults(FAILED), "{\"errorRate\":1}");
-        assertThat(failed.statusCode()).as("PUT %s faults", FAILED).isEqualTo(200);
+        MockSources.fail(FAILED);
 
         // A past time no earlier run used: it tells this run's records apart in the customer's list.
         Instant transactedAt = Instant.now().minus(Duration.ofDays(1)).truncatedTo(ChronoUnit.SECONDS);
-        for (String source : MockSources.SOURCES) {
-            MockSources.emit(source, customerId, EMITTED, transactedAt);
-        }
+        MockSources.emitForEverySource(customerId, EMITTED, transactedAt);
 
         // The other three are ingested and served while POS fails.
         awaitTrue("CARD, EFT and CASH_VOUCHER records emitted while POS fails are listed",
@@ -97,7 +92,7 @@ class SourceIsolationE2EIT {
         healPos();
         awaitTrue("POS records that accumulated during the failure are listed",
                 () -> emittedListed(FAILED, transactedAt) == EMITTED);
-        List<JsonNode> items = WalkthroughIT.allTransactions(token);
+        List<JsonNode> items = QueryApi.allTransactions(token);
         assertThat(items).extracting(item -> item.path("id").asString()).as("each id exactly once")
                 .doesNotHaveDuplicates();
         for (String source : MockSources.SOURCES) {
@@ -107,12 +102,8 @@ class SourceIsolationE2EIT {
         awaitTrue("POS breaker is reported closed", () -> Prometheus.breakerState("pos", "closed") == 1);
     }
 
-    private static String faults(String source) {
-        return Stack.mockSources() + "/admin/sources/" + source + "/faults";
-    }
-
     private long emittedListed(String source, Instant transactedAt) {
-        return count(WalkthroughIT.allTransactions(token), source, transactedAt);
+        return count(QueryApi.allTransactions(token), source, transactedAt);
     }
 
     private static long count(List<JsonNode> items, String source, Instant transactedAt) {

@@ -1,6 +1,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-1-system-starts-with-one-command.md`
   summary: Nothing automated checks that traces and metrics from each service reach the OTLP backend.
   evidence: Export is switched off in `PlatformIT` and `MockSourcesApplicationTest`; a misspelt property or wrong endpoint leaves CI green. Checked by hand in Story 1.1. Fits the end-to-end trace test of Story 7.1.
+  status: partly closed by Story 7.3 (2026-11-21): metrics are read from the OTLP backend through Grafana by `SourceIsolationE2EIT` (ingestion units and breaker states), `SyncE2EIT` and `WalkthroughIT` step 7 (POS breaker state); traces stay open for Story 7.1 and are listed under the README's known limitations.
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-1-system-starts-with-one-command.md`
   summary: Kafka and the schema registry have no volume, so `docker compose down` loses topics, offsets and schemas while PostgreSQL keeps its rows.
   evidence: `compose.yaml` declares only `postgres-data`. Harmless while nothing is stored; Story 1.8 requires a restart on existing volumes, and the registry needs a persistent storage variant.
@@ -22,6 +23,7 @@
   summary: Prove that each service's `main` sets `org.apache.avro.SERIALIZABLE_PACKAGES`; tests start contexts without `main` and inherit the property from surefire/failsafe.
   evidence: Deleting the `setProperty` line in any `main` leaves every test green; a deployed consumer would then fail to instantiate `TransactionIngested`. Close it when the first consumer (Story 1.6 / Epic 3) lands, e.g. an e2e check against the running container.
   resolution: Partly closed by Story 1.8 for `query-api`, the first consumer: `WalkthroughIT` sees events deserialised into the read model of the packaged container. `ingestion-service` only serialises; `categoriser-service` has no consumer yet (Epic 3).
+  status: closed by Story 7.3 (2026-11-21): all three `main` methods set the property, and `categoriser-service` and `query-api` now consume `TransactionIngested` in their packaged containers; `WalkthroughIT` steps 2 and 8 see their results on the running stack.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-6-ingested-transactions-appear-in-the-read-model.md`
   summary: A non-default `txagg.business-zone` is never shown to reach the stored `business_date` (medium).
@@ -36,6 +38,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-6-ingested-transactions-appear-in-the-read-model.md`
   summary: The shared `ErrorHandlingDeserializer` means a categoriser listener with Spring Kafka's default error handler would log and skip undeserialisable records instead of dead-lettering them (medium).
   evidence: `txagg-kafka.properties` now wraps the value deserializer for every service; categoriser-service has no listener yet. Epic 3 must give its listener the same DLT/retry handler as query-api (AD-6).
+  status: closed by Story 7.3 (2026-11-21): checked; `CategorisedEventsConfig` gives the listener a `DefaultErrorHandler` with a `DeadLetterPublishingRecoverer` to `txagg.transaction.ingested.v1.txagg.categoriser.dlt` (Story 3.3).
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-5-every-stored-transaction-is-published-and-nothing-else.md`
   summary: `OutboxRelayIT.unreachableBrokerWithNoMetadataFailsTheBatchWithinTheSendTimeout` can hang the CI integration step (flaky; found in Story 1.8 CI run 44093166667, attempt 1).
   evidence: With `txagg.kafka.bootstrap-servers=localhost:9` the `txagg-ingestion-health` AdminClient rebootstraps in a tight loop (~15,000 "Rebootstrapping with Cluster(... localhost:9 ...)" log lines in 23 s); the job log went silent at 13:32:47 and the step ran 26+ min against a normal ~4.5 min until cancelled. Same code passed in runs 44087490481 and 44089899943. Fix candidates: give the health AdminClient `reconnect.backoff.ms`/`retry.backoff.ms` (or close it with a short timeout) so an unreachable broker neither floods logs nor blocks context close; add a JUnit `@Timeout` to the test so a hang fails fast.
@@ -45,6 +48,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-5-every-stored-transaction-is-published-and-nothing-else.md`
   summary: No metrics for the ingestion pipeline: no gauge of pending outbox rows or oldest pending age, and no counters for stored, rejected or failed units, relay failures or lease losses (medium).
   evidence: `management.otlp.metrics` export is configured but nothing registers a meter. A stalled relay or poller shows up only as WARN log lines, and round totals only at DEBUG. Belongs with Epic 7 observability.
+  status: partly closed by Story 2.5: `txagg.ingestion.units` (by source and outcome) and the records ingested/rejected counters exist; the outbox backlog gauge and relay counters stay open and are listed under the README's known limitations (Story 7.3).
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-5-every-stored-transaction-is-published-and-nothing-else.md`
   summary: Published outbox rows are never deleted, so the `outbox` table grows without bound (medium over time).
   evidence: `V2__outbox.sql` has a partial index on pending rows only. No retention job exists and none is documented. Needs a retention window and a purge (scheduled delete of `published_at < now() - interval`).
@@ -66,6 +70,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-1-system-starts-with-one-command.md`
   summary: The 384 MiB `mem_limit` per JVM service (with `-XX:MaxRAMPercentage=70`) is not backed by a measurement (medium if wrong, unverified).
   evidence: About 268 MiB heap leaves about 116 MiB for metaspace, threads, code cache and direct buffers of Spring Boot, Kafka clients, OTel and Avro. No RSS figure is recorded, and there is no `-XX:+ExitOnOutOfMemoryError`. Settle it with `docker stats` after the walkthrough plus a poll round, and record the peak RSS in the README memory table.
+  status: partly closed by Story 7.3 (2026-11-21): measured in the README rehearsal (walkthrough with generator, sync, POS failure, categoriser restart; cgroup `memory.stat`): anonymous memory peaked at 363 MiB (`ingestion-service`, 278 `memory.events max`), 372 MiB (`query-api`) and 344 MiB (`categoriser-service`) of 384 MiB, with no OOM kill; the whole stack about 3.5 GB. The README states it. The headroom is thin and `-XX:+ExitOnOutOfMemoryError` is still absent, so it stays listed under known limitations.
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-8-the-reviewer-walkthrough-passes-end-to-end.md`
   summary: ARCHITECTURE-SPINE Open Questions row 2 (contract tests against the packaged mock image) is answered in CI but not marked closed.
   evidence: CI builds the images before "Integration and contract tests", and `CardSourceContractIT` runs on the mock image. Row 1 has a "Closed by Story 1.8" note and row 2 has none. This is a planning-document edit, so it was left out of the code fix.
@@ -118,6 +123,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-2-rules-decide-a-category-for-any-transaction.md`
   summary: No metric counts categorisation outcomes by strategy (MCC, KEYWORD, FALLBACK), so a rise in UNCATEGORISED or unmapped MCCs is invisible (medium).
   evidence: Only a start-up log of the loaded ruleset version exists. Belongs with Story 3.3's consumer and Epic 7 observability (category codes and strategy ids only, never descriptions).
+  status: closed by Story 7.3 (2026-11-21): checked; `txagg.categoriser.categorised` counts every result tagged `strategy` (Story 3.3).
 
 ## Deferred from: code review of story 3.3 (2026-11-20)
 
@@ -196,6 +202,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-2-a-customer-filters-their-transactions.md`
   summary: V7 is created before V5 and V6 (owned by Stories 4.1 and another in flight); a database that applies V7 first fails Flyway validation when V5/V6 arrive unless they are merged first or `outOfOrder` is enabled (medium).
   evidence: Fresh databases (tests, `down -v`) apply in order and are unaffected; only a persistent dev volume migrated on this branch before V5/V6 merge is hit.
+  status: closed by Story 7.3 (2026-11-21): moot; `main` holds `query-api` migrations V5, V7 and V8 (there is no V6), applied in order on every database.
 
 ## Story 4.3 (2026-11-21)
 
@@ -252,3 +259,15 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-4-a-customer-overrides-a-category-and-it-sticks.md`
   summary: No end-to-end test overrides a category on the running stack (low).
   evidence: The override is local to query-api (no event, no other service); `CategoryOverrideApiIT` drives it over HTTP with signed tokens against a real database, and `HandComputedAggregatesApiIT` checks the aggregates. An e2e case would add a Keycloak-token write to `e2e-tests`.
+  status: closed by Story 7.3 (2026-11-21): `WalkthroughIT` step 5 overrides a categorised debit to `TRANSFERS` with a Keycloak token and checks the day's `totalSpend` drops by exactly its amount.
+
+## Story 7.3 (2026-11-21)
+
+Every item above without a `status: closed` or a `resolution: Closed` is listed under the README's "Known limitations".
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-3-a-reviewer-goes-from-clone-to-a-working-system-by-the-readme.md`
+  summary: Nothing checks that the README's commands still run as written; Story 7.3 rehearsed them by hand on a fresh clone, and `WalkthroughIT` performs the same steps through Java, not the shell commands (low).
+  evidence: A changed response field or parameter would break a README `sed`/`grep` while `WalkthroughIT` stays green. A CI job that extracts the walkthrough's `sh` blocks and runs them against the stack would close it.
+- source_spec: `_bmad-output/implementation-artifacts/spec-7-3-a-reviewer-goes-from-clone-to-a-working-system-by-the-readme.md`
+  summary: The build and test commands need JDK 25 on the host; there is no Docker-only way to run the tests (low).
+  evidence: Testcontainers and the e2e suite's `docker compose stop` need the host's Docker; a Maven container would need the Docker socket, `TESTCONTAINERS_HOST_OVERRIDE` and the Docker CLI. The walkthrough needs no JDK.
