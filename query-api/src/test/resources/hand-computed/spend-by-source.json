@@ -1,0 +1,26 @@
+{
+  "from": "2026-10-30",
+  "to": "2026-11-02",
+  "currencies": [
+    {
+      "currency": "USD",
+      "totalSpend": "12.3456",
+      "awaitingCategorisation": "7.6544",
+      "sources": [
+        { "source": "CARD", "spend": "12.3456", "awaitingCategorisation": "0.0000" },
+        { "source": "POS", "spend": "0.0000", "awaitingCategorisation": "7.6544" }
+      ]
+    },
+    {
+      "currency": "ZAR",
+      "totalSpend": "1644.3850",
+      "awaitingCategorisation": "42.4200",
+      "sources": [
+        { "source": "CARD", "spend": "260.0001", "awaitingCategorisation": "42.4200" },
+        { "source": "EFT", "spend": "1200.0000", "awaitingCategorisation": "0.0000" },
+        { "source": "CASH_VOUCHER", "spend": "75.5050", "awaitingCategorisation": "0.0000" },
+        { "source": "POS", "spend": "108.8799", "awaitingCategorisation": "0.0000" }
+      ]
+    }
+  ]
+}

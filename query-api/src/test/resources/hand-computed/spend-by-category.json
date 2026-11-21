@@ -1,0 +1,47 @@
+{
+  "from": "2026-10-30",
+  "to": "2026-11-02",
+  "currencies": [
+    {
+      "currency": "USD",
+      "totalSpend": "12.3456",
+      "awaitingCategorisation": "7.6544",
+      "groups": [
+        {
+          "code": "OPERATING", "name": "Operating", "total": "12.3456",
+          "categories": [
+            { "code": "SOFTWARE_AND_SUBSCRIPTIONS", "name": "Software & subscriptions", "total": "12.3456" }
+          ]
+        }
+      ]
+    },
+    {
+      "currency": "ZAR",
+      "totalSpend": "1644.3850",
+      "awaitingCategorisation": "42.4200",
+      "groups": [
+        {
+          "code": "COST_OF_SALES", "name": "Cost of sales", "total": "249.9900",
+          "categories": [
+            { "code": "STOCK_AND_SUPPLIES", "name": "Stock & supplies", "total": "249.9900" }
+          ]
+        },
+        {
+          "code": "OPERATING", "name": "Operating", "total": "1318.8900",
+          "categories": [
+            { "code": "RENT_AND_PREMISES", "name": "Rent & premises", "total": "1200.0000" },
+            { "code": "UTILITIES", "name": "Utilities", "total": "88.8800" },
+            { "code": "TELECOMS_AND_INTERNET", "name": "Telecoms & internet", "total": "19.9999" },
+            { "code": "FUEL_AND_TRANSPORT", "name": "Fuel & transport", "total": "10.0101" }
+          ]
+        },
+        {
+          "code": "UNCATEGORISED", "name": "Uncategorised", "total": "75.5050",
+          "categories": [
+            { "code": "UNCATEGORISED", "name": "Uncategorised", "total": "75.5050" }
+          ]
+        }
+      ]
+    }
+  ]
+}

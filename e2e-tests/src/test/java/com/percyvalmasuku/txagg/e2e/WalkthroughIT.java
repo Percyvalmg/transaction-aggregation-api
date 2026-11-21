@@ -148,10 +148,18 @@ class WalkthroughIT {
 
     /** Every page of the customer's list, following {@code nextCursor} to the end. */
     static List<JsonNode> allTransactions(String token) {
+        return allTransactions(token, "");
+    }
+
+    /**
+     * Every page of the customer's list under {@code filters}, a query string such as
+     * {@code &from=2026-11-01&to=2026-11-30} sent with every page, as a cursor requires.
+     */
+    static List<JsonNode> allTransactions(String token, String filters) {
         List<JsonNode> items = new ArrayList<>();
         String cursor = null;
         do {
-            HttpResponse<String> response = listTransactions(token, cursor);
+            HttpResponse<String> response = listTransactions(token, filters, cursor);
             assertThat(response.statusCode()).as("GET /transactions").isEqualTo(200);
             JsonNode page = Stack.json(response);
             page.path("items").forEach(items::add);
@@ -161,7 +169,11 @@ class WalkthroughIT {
     }
 
     private static HttpResponse<String> listTransactions(String token, String cursor) {
-        String url = Stack.queryApi() + "/transactions?limit=" + PAGE_LIMIT
+        return listTransactions(token, "", cursor);
+    }
+
+    private static HttpResponse<String> listTransactions(String token, String filters, String cursor) {
+        String url = Stack.queryApi() + "/transactions?limit=" + PAGE_LIMIT + filters
                 + (cursor == null ? "" : "&cursor=" + URLEncoder.encode(cursor, StandardCharsets.UTF_8));
         return Stack.get(url, Map.of("Authorization", "Bearer " + token, "Accept", "application/json"));
     }

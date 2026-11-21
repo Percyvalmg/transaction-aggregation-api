@@ -62,11 +62,11 @@ development_status:
   3-5-a-categoriser-outage-delays-categories-not-visibility: done
   epic-3-retrospective: optional
 
-  epic-4: in-progress
+  epic-4: done
   4-1-a-customer-retrieves-their-cash-flow: done
   4-2-a-customer-retrieves-spend-by-category-and-group: done
   4-3-a-customer-retrieves-spend-by-period-and-by-source: done
-  4-4-aggregates-match-hand-computed-totals: backlog
+  4-4-aggregates-match-hand-computed-totals: done
   epic-4-retrospective: optional
 
   epic-5: in-progress

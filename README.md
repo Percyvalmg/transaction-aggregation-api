@@ -226,6 +226,15 @@ curl -s "http://localhost:8080/aggregates/spend/by-source?from=2026-11-01&to=202
 #  "awaitingCategorisation":"…","sources":[{"source":"CARD","spend":"…","awaitingCategorisation":"…"},…]}]}
 ```
 
+So for each currency over a range, cash flow's `outflow` equals `totalSpend` plus the debits
+categorised `TRANSFERS` plus `awaitingCategorisation`, and `inflow` is the sum of the credits.
+`HandComputedAggregatesApiIT` checks all four endpoints, to four decimal places, against totals
+worked out by hand for a fixed data set in two currencies
+([`query-api/src/test/resources/hand-computed`](query-api/src/test/resources/hand-computed), with
+the arithmetic in `workings.txt`), including a 01:00 Johannesburg transaction and a late arrival;
+the end-to-end `AggregatesMatchTransactionsIT` checks the same identities against
+`GET /transactions` for each demo customer on the running stack.
+
 ## Sync on demand
 
 `ingestion-service` (host port **8081**) fetches a customer's sources now, instead of at the next

@@ -1,0 +1,23 @@
+{
+  "from": "2026-10-30",
+  "to": "2026-10-30",
+  "granularity": "day",
+  "currencies": [
+    {
+      "currency": "USD",
+      "totalSpend": "12.3456",
+      "awaitingCategorisation": "0.0000",
+      "periods": [
+        { "start": "2026-10-30", "end": "2026-10-30", "spend": "12.3456", "awaitingCategorisation": "0.0000" }
+      ]
+    },
+    {
+      "currency": "ZAR",
+      "totalSpend": "1449.9900",
+      "awaitingCategorisation": "0.0000",
+      "periods": [
+        { "start": "2026-10-30", "end": "2026-10-30", "spend": "1449.9900", "awaitingCategorisation": "0.0000" }
+      ]
+    }
+  ]
+}

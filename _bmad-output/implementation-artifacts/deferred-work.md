@@ -170,6 +170,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-1-a-customer-retrieves-their-cash-flow.md`
   summary: `docs/problem-types.md` still lists only `limit` and `cursor` under `invalid-parameter`; it should add a missing, malformed, out-of-years, reversed or longer-than-366-days `from`/`to` and an unknown `granularity` (low).
   evidence: The doc was owned by Story 6.3 during this parallel run; `ProblemTypesDocTest` checks codes only, so nothing fails.
+  status: closed by Story 4.4 (2026-11-21): checked; `docs/problem-types.md` `invalid-parameter` already names a missing or malformed `from`/`to`, one outside the years 1 to 9999, `from` after `to`, a range longer than 366 days, and a missing or unknown `granularity` (added with Stories 4.2/4.3).
 
 ## Deferred from: code review of story 6.3 (2026-11-20)
 
@@ -214,3 +215,12 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-2-a-customer-retrieves-spend-by-category-and-group.md`
   summary: `OVERRIDDEN` debits count toward spend through their rollup category like `CATEGORISED` ones, but no test drives an override, since the override transition is Story 5.4's (low).
   evidence: `RollupKey.of` keys every non-`PENDING` row by its category whatever the status; 5.4 should add an override case to `SpendByCategoryApiIT` beside its reconciliation extension.
+
+## Story 4.4 (2026-11-21)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-4-aggregates-match-hand-computed-totals.md`
+  summary: The hand-computed data set has no `OVERRIDDEN` transaction; once Story 5.4 adds the override transition, add an overridden row (for example a debit moved into or out of `TRANSFERS`) to `hand-computed/transactions.csv` and rework the expected files by hand (low).
+  evidence: The override transition does not exist yet; 4.2's deferred item already asks 5.4 for an override case in `SpendByCategoryApiIT`.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-4-aggregates-match-hand-computed-totals.md`
+  summary: `AggregatesMatchTransactionsIT` reconciles range totals per currency, not each period, against the list (low).
+  evidence: The story's e2e criterion is per currency over the range; per-period agreement is covered against hand-computed figures by `HandComputedAggregatesApiIT` (day, week and month).

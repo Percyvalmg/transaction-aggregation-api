@@ -59,7 +59,12 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("Transaction Aggregation query-api")
                         .version("1")
-                        .description("A customer's own transactions, and the category taxonomy. Version through "
+                        .description("A customer's own transactions, the category taxonomy, and aggregates of the "
+                                + "transactions: cash flow, and spend by category, period and source. Aggregates "
+                                + "take business dates in the business zone (Africa/Johannesburg by default) and "
+                                + "give one block per currency without conversion; transfers are excluded from "
+                                + "spend, and debits awaiting categorisation are reported separately as "
+                                + "awaitingCategorisation, in no spend figure. Version through "
                                 + "the API-Version request header (absent means 1). Errors are RFC 9457 problem "
                                 + "details whose type is urn:txagg:problem:<code>, listed in docs/problem-types.md."))
                 .servers(List.of(new Server().url("http://localhost:8080").description("docker compose")))
