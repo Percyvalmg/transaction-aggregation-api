@@ -82,8 +82,8 @@ development_status:
   6-3-sync-is-proven-end-to-end-with-one-token-for-two-services: done
   epic-6-retrospective: optional
 
-  epic-7: backlog
+  epic-7: in-progress
   7-1-an-operator-follows-one-transaction-in-a-single-trace: backlog
-  7-2-the-docs-tell-the-production-story: backlog
+  7-2-the-docs-tell-the-production-story: done
   7-3-a-reviewer-goes-from-clone-to-a-working-system-by-the-readme: backlog
   epic-7-retrospective: optional

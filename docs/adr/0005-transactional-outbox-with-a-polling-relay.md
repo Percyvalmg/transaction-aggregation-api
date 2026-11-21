@@ -9,7 +9,9 @@ A stored transaction and its published event must not drift apart. Writing to th
 
 ## Decision
 
-`ingestion-service` writes each event to an `outbox` table in the same database transaction as the transaction row. A relay inside the service locks a batch with `FOR UPDATE SKIP LOCKED`, publishes it, waits for every acknowledgement, then marks the rows published; any failure rolls back and the rows stay pending. `ingestion-service` runs one relay instance. Delivery is at-least-once, so consumers are idempotent ([ADR 0006](0006-deduplication-event-key-and-idempotent-consumers.md)).
+`ingestion-service` writes each event to an `outbox` table in the same database transaction as the transaction row. A relay inside the service locks a batch with `FOR UPDATE SKIP LOCKED`, publishes it, waits for every acknowledgement, then marks the rows published; any failure rolls back and the rows stay pending. `ingestion-service` runs one relay instance.
+
+A broker or registry outage fails the whole batch and is retried on the next run without limit. A failure specific to one row, such as a record the broker refuses, is counted on that row; after `txagg.outbox.max-attempts` (default 5) the row is parked (`failed_at` is set) and the relay stops selecting it, so it cannot block the rows behind it. A parked row is published again by clearing `attempts` and `failed_at` once its cause is fixed. The relay copies the `traceparent` stored on each row into the record header. Delivery is at-least-once, so consumers are idempotent ([ADR 0006](0006-deduplication-event-key-and-idempotent-consumers.md)).
 
 Tested: spikes on 2026-11-16 showed one trace continuing from ingest through the outbox to the consumer, and ingestion continuing with the broker paused, the failed publish rolling back, and the rows publishing once the broker returned.
 

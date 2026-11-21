@@ -21,8 +21,9 @@ flowchart TB
 
 | Element | Notes |
 |---|---|
-| Customer | Sees only their own data. Identity comes from the `customer_id` claim in the access token. |
+| Customer | Sees only their own data. Identity comes from the `customer_id` claim in the access token. They can override the category of their own transactions (Story 5.4). |
 | Transaction sources | Four systems with different payload shapes and pagination. All are mocks; all data is synthetic. |
 | Fraud or rules engine | Named as the next consumer of the categorised event stream. Dotted because it does not exist yet. |
+| Operator | Reads traces and metrics in Grafana, and the health endpoints of the services published on host ports. |
 
-Next: [containers](container.md). Decisions: [ADR index](../adr/README.md).
+Next: [containers](container.md). Decisions: [ADR index](../adr/README.md). Production: [production.md](../production.md).
