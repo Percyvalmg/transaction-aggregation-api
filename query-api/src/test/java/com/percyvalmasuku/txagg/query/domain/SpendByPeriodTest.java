@@ -46,6 +46,20 @@ class SpendByPeriodTest {
     }
 
     @Test
+    void aRangeOfWholeWeeksAcrossTheYearEndHasTwoPeriods() {
+        DateRange range = new DateRange(LocalDate.parse("2026-12-28"), LocalDate.parse("2027-01-10"));
+
+        List<SpendByPeriod> blocks = SpendByPeriod.of(range, Granularity.WEEK, List.of(
+                daily("ZAR", "2026-12-28", ReadTransaction.Source.CARD, "1", "0"),
+                daily("ZAR", "2027-01-03", ReadTransaction.Source.CARD, "2", "0"),
+                daily("ZAR", "2027-01-04", ReadTransaction.Source.CARD, "4", "0"),
+                daily("ZAR", "2027-01-10", ReadTransaction.Source.CARD, "8", "0")));
+
+        assertThat(periods(blocks.getFirst()))
+                .containsExactly("2026-12-28..2027-01-03 3/0", "2027-01-04..2027-01-10 12/0");
+    }
+
+    @Test
     void eachCurrencyHasEveryPeriodWithZerosForThoseWithoutSpend() {
         List<SpendByPeriod> blocks = SpendByPeriod.of(ACROSS_THE_YEAR_END, Granularity.MONTH, List.of(
                 daily("ZAR", "2026-12-25", ReadTransaction.Source.CARD, "3", "1"),

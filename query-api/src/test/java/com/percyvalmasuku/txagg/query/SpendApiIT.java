@@ -72,6 +72,7 @@ class SpendApiIT {
         categorise(ingest(customer, CARD, "ZAR", CREDIT, "100", "2026-11-04T11:00:00Z"), "SALES_REVENUE");
         categorise(ingest(customer, CASH_VOUCHER, "USD", DEBIT, "2", "2026-11-03T09:00:00Z"), "INSURANCE");
         ingest(customer, EFT, "EUR", CREDIT, "9", "2026-11-03T09:00:00Z");
+        categorise(ingest(customer, EFT, "GBP", DEBIT, "4", "2026-11-03T09:00:00Z"), "TRANSFERS");
         String range = "from=2026-11-02&to=2026-11-04";
 
         JsonNode byPeriod = get(customer, BY_PERIOD, range + "&granularity=day");
@@ -146,10 +147,14 @@ class SpendApiIT {
     @ValueSource(strings = {
         BY_PERIOD + "?to=2026-11-17&granularity=day",
         BY_PERIOD + "?from=2026-11-17&to=2026-11-17",
+        BY_PERIOD + "?from=2026-11-17&granularity=day",
+        BY_PERIOD + "?from=2026-11-17&to=2026-11-17&granularity=",
         BY_PERIOD + "?from=2026-11-18&to=2026-11-17&granularity=day",
         BY_PERIOD + "?from=2026-01-01&to=2027-01-02&granularity=week",
         BY_PERIOD + "?from=2026-11-17&to=2026-11-17&granularity=year",
         BY_SOURCE + "?from=2026-11-17",
+        BY_SOURCE + "?to=2026-11-17",
+        BY_SOURCE + "?from=&to=2026-11-17",
         BY_SOURCE + "?from=17-11-2026&to=2026-11-17",
         BY_SOURCE + "?from=2026-11-18&to=2026-11-17",
         BY_SOURCE + "?from=2026-01-01&to=2027-01-02",
@@ -188,9 +193,10 @@ class SpendApiIT {
         String token = TOKENS.forCustomer(customer);
 
         for (String path : List.of(BY_PERIOD, BY_SOURCE)) {
-            HttpResponse<String> spend = api.get(path + "?from=2026-11-01&to=2026-11-30&granularity=week",
+            String granularity = path.equals(BY_PERIOD) ? "&granularity=week" : "";
+            HttpResponse<String> spend = api.get(path + "?from=2026-11-01&to=2026-11-30" + granularity,
                     bearer(token));
-            HttpResponse<String> problem = api.get(path + "?from=2026-11-30&to=2026-11-01&granularity=week",
+            HttpResponse<String> problem = api.get(path + "?from=2026-11-30&to=2026-11-01" + granularity,
                     bearer(token));
             assertThat(spend.statusCode()).isEqualTo(200);
             for (HttpResponse<String> response : List.of(spend, problem)) {

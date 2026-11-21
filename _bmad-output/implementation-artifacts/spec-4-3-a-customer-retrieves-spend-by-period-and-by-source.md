@@ -2,7 +2,7 @@
 title: 'Story 4.3: A customer retrieves spend by period and by source'
 type: 'feature'
 created: '2026-11-21'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 'd32a1684baf75cc8d20f43463a2f53bebfb3199a'
 review_loop_iteration: 0
@@ -55,10 +55,10 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] domain classes + `PeriodSums` refactor of `CashFlow`, unit tests
-- [ ] `SpendQuery`, `SpendController`, views, OpenAPI schemas
-- [ ] `SpendApiIT`, `AggregateQueriesTest`
-- [ ] OpenAPI regenerate, README, deferred-work
+- [x] domain classes + `PeriodSums` refactor of `CashFlow`, unit tests
+- [x] `SpendQuery`, `SpendController`, views, OpenAPI schemas
+- [x] `SpendApiIT`, `AggregateQueriesTest`
+- [x] OpenAPI regenerate, README, deferred-work
 
 **Acceptance Criteria:**
 - Given debits of every kind in two currencies, when both endpoints are called for the same range, then per currency the sum of period spend, the sum of source spend and `totalSpend` are equal, and so are the awaiting figures.
@@ -66,12 +66,38 @@ context:
 
 ## Implementation Notes
 
+- Implemented directly by the build agent (itself a delegated subagent); checkpoint 1 and step-05 approval taken as delegated by the caller. `sprint-status.yaml` not edited.
+- Spend rule, once: `SpendQuery.SPENDING_DEBITS` (from `daily_rollup r` left join `category c`, customer, range, `direction = :debit`, `c.excluded_from_spend is not true`), `SpendQuery.SPEND` / `SpendQuery.AWAITING` (filtered sums on `:pending`), `SpendQuery.bindRule(statement, customer, range)`. The pending marker joins to no category, so the one predicate keeps both spend and awaiting rows. `read_transaction.category_code` references `category`, so every rollup code is in the taxonomy.
+- One query (`SpendQuery.dailySpend`, per currency, date, source) serves both endpoints, so they cannot disagree.
+- `PeriodSums` (with `Daily`, implemented by `DailyTotal` and `DailySpend`) now does the dense period bucketing for `CashFlow` and `SpendByPeriod`.
+- REST: `SpendController` (`getSpendByPeriod`, `getSpendBySource`), separate from `AggregatesController` so Story 4.2's edits do not collide; parameter descriptions shared as `AggregateParameters.*_DESCRIPTION`.
+- No migration.
+
 ## Spec Change Log
 
 ## Review Triage Log
 
+| # | Finding (layer) | Verdict | Evidence / route |
+|---|---|---|---|
+| 1 | OpenAPI doc missing from the diff (blind) | false | Left out of the review diff on purpose; committed, checked by `OpenApiDocumentIT`. |
+| 2 | problem-types says by-source refuses an unknown granularity (blind) | low | Real. Patched wording. |
+| 3 | Unknown category codes count as spend (blind) | false | `read_transaction.category_code` has an FK to `category`; rollups come only from read-model rows. |
+| 4 | `SpendBySource.of` does not check the range (blind) | low | The query filters the range; rejected (adds a parameter for an unreachable case). |
+| 5 | By-source fetches per-day rows (blind) | low | At most 366 × 4 rows per currency; sharing one query is what keeps the endpoints in agreement. Rejected. |
+| 6 | Transfers-only currency untested (blind) | low | Patched: GBP transfer-only debit in `SpendApiIT`, no block. |
+| 7 | Matrix year-end row not run as written (blind) | low | Patched: `SpendByPeriodTest.aRangeOfWholeWeeksAcrossTheYearEndHasTwoPeriods`. |
+| 8 | Spec bookkeeping (blind) | low | Done here. |
+| 9 | Agreement with 4.2 deferred (blind) | medium | Real; 4.2 is a parallel branch. Deferred (already in `deferred-work.md`). |
+| 10 | Missing-parameter cases lopsided (blind) | low | Patched: more 400 cases. |
+| 11 | Conformance test sends granularity to by-source (blind) | low | Patched. |
+| 12 | Inner records unguarded (blind) | low | Built only from guarded values; rejected. |
+| 13 | Out-of-range message changed, no `PeriodSums` test (blind) | low | Message is never shown; behaviour covered by `CashFlowTest`/`SpendByPeriodTest`. Rejected. |
+| 14 | Duplicated literals (allowable values, zone) (blind) | low | Same pattern as 4.1's views; rejected. |
+| 15 | README hides no-block difference from cash flow (blind) | low | Patched sentence. |
+| 16 | `Source.valueOf` on unchecked `daily_rollup.source` (edge) | low | Only writer is `ApplyTransition` from the enum (4.1 row 8); rejected. |
+
 ## Verification
 
 **Commands:**
-- `./mvnw -pl query-api -am verify` -- BUILD SUCCESS
-- `scripts/sonar-check.sh` -- 0 issues
+- `./mvnw -pl query-api -am verify` -- BUILD SUCCESS (contracts 31, query-api unit 319, IT 253 incl. `SpendApiIT` 21)
+- `scripts/sonar-check.sh` -- run by the pre-push hook
