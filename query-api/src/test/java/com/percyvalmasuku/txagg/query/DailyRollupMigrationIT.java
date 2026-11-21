@@ -31,7 +31,7 @@ class DailyRollupMigrationIT {
         insert("2026-11-17T08:00:00Z", "2026-11-17", "'DEBIT'", "7.0000", "null", "'PENDING'");
         insert("2026-11-18T08:00:00Z", "2026-11-18", "'CREDIT'", "100.0000", "'SALES_REVENUE'", "'CATEGORISED'");
 
-        assertThat(flyway().load().migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(flyway().target("5").load().migrate().migrationsExecuted).isEqualTo(1);
     }
 
     private static FluentConfiguration flyway() {

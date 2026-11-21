@@ -182,3 +182,15 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-3-sync-is-proven-end-to-end-with-one-token-for-two-services.md`
   summary: The e2e sync tests cannot show that the sync, rather than the 5 s scheduled poll of `compose.e2e.yaml`, fetched the emitted records (low).
   evidence: The story's e2e criteria only require the records to be listed after `COMPLETE`/`PARTIAL`; `SyncApiIT` proves ingestion without a scheduled poll (scheduler off). Proving it end to end needs a per-sync fetched count in `SyncView` (an API change) or a stack without the poll scheduler.
+
+## Deferred from: code review of story 5.2 (2026-11-20)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-2-a-customer-filters-their-transactions.md`
+  summary: A `nextCursor` written before Story 5.2 (two parts, no filter fingerprint) is refused with `400 cursor` after the deploy, so a client paging across it must restart from the first page (low).
+  evidence: `PageCursor.decode` requires three parts. No production clients today; accepting a two-part cursor as "no filters" would fix it if a rolling deploy ever matters.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-2-a-customer-filters-their-transactions.md`
+  summary: The filtered list uses catch-all predicates (`cast(:x as T) is null or …`); once pgjdbc server-prepares the statement, PostgreSQL may choose a generic plan that cannot use the V7 business-date or category index (medium, unverified).
+  evidence: Results stay correct; only speed is at risk. Settle with `EXPLAIN (ANALYZE)` of a category-filtered page after more than five executions on a large customer; fixes are `plan_cache_mode=force_custom_plan` for the query role or per-shape statements.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-2-a-customer-filters-their-transactions.md`
+  summary: V7 is created before V5 and V6 (owned by Stories 4.1 and another in flight); a database that applies V7 first fails Flyway validation when V5/V6 arrive unless they are merged first or `outOfOrder` is enabled (medium).
+  evidence: Fresh databases (tests, `down -v`) apply in order and are unaffected; only a persistent dev volume migrated on this branch before V5/V6 merge is hit.

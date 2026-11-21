@@ -142,6 +142,26 @@ several categories across more than one group, and each demo customer has at lea
 global and live in `categoriser-service`'s schema; every result carries the `rulesetVersion` it was
 decided under, and a migration that changes the rules raises it.
 
+## Filtering transactions
+
+`GET /transactions` takes optional filters, in any combination; all given ones hold together and
+the order and pagination stay the same. `from` and `to` are inclusive business dates
+(`YYYY-MM-DD`, Africa/Johannesburg); `minAmount` and `maxAmount` are inclusive bounds on the amount,
+which is the magnitude whatever the direction; `categoryCode` and `groupCode` are codes of
+`GET /categories`; `source` (`CARD`, `EFT`, `CASH_VOUCHER`, `POS`), `direction` (`CREDIT`, `DEBIT`)
+and `status` (`PENDING`, `CATEGORISED`, `OVERRIDDEN`) are upper case. A pending transaction has no
+category, so it never matches `categoryCode` or `groupCode`. With `TOKEN` from step 2 of
+[Run it](#run-it):
+
+```sh
+curl -s "http://localhost:8080/transactions?direction=DEBIT&groupCode=OPERATING&minAmount=100&from=2026-11-01&to=2026-11-30" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+A refused filter is a `400` `invalid-parameter` problem whose `parameter` member names it. A
+`nextCursor` holds a fingerprint of the filters it was listed under: send it with the same filters
+(the page size may change), or it is refused naming `cursor`.
+
 ## Aggregates
 
 Aggregates are computed from daily rollups that `query-api` keeps in the same database transaction

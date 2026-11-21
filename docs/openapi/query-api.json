@@ -17,7 +17,7 @@
       "get" : {
         "tags" : [ "Transactions" ],
         "summary" : "List my transactions",
-        "description" : "Newest first, by transactedAt then id, both descending. Keyset pagination: follow nextCursor until it is null; rows ingested meanwhile neither repeat nor shift.",
+        "description" : "Newest first, by transactedAt then id, both descending. Keyset pagination: follow nextCursor until it is null; rows ingested meanwhile neither repeat nor shift. Every filter is optional and all given ones hold together; a cursor is valid only with the filters of the page that wrote it. A refused parameter is an invalid-parameter problem whose parameter member names it.",
         "operationId" : "listTransactions",
         "parameters" : [ {
           "name" : "limit",
@@ -38,6 +38,93 @@
           "required" : false,
           "schema" : {
             "type" : "string"
+          }
+        }, {
+          "name" : "from",
+          "in" : "query",
+          "description" : "Earliest business date (Africa/Johannesburg), inclusive.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date",
+            "example" : "2026-11-01"
+          }
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "description" : "Latest business date (Africa/Johannesburg), inclusive; not before from.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date",
+            "example" : "2026-11-30"
+          }
+        }, {
+          "name" : "categoryCode",
+          "in" : "query",
+          "description" : "A category code of GET /categories. A pending transaction has no category, so never matches.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "example" : "RENT_AND_PREMISES",
+            "pattern" : "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$"
+          }
+        }, {
+          "name" : "groupCode",
+          "in" : "query",
+          "description" : "A group code of GET /categories: transactions categorised in any category of the group.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "example" : "OPERATING",
+            "pattern" : "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$"
+          }
+        }, {
+          "name" : "source",
+          "in" : "query",
+          "description" : "The source system.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "CARD", "EFT", "CASH_VOUCHER", "POS" ]
+          }
+        }, {
+          "name" : "direction",
+          "in" : "query",
+          "description" : "Money in (CREDIT) or out (DEBIT).",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "CREDIT", "DEBIT" ]
+          }
+        }, {
+          "name" : "status",
+          "in" : "query",
+          "description" : "Where the transaction stands in categorisation.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "PENDING", "CATEGORISED", "OVERRIDDEN" ]
+          }
+        }, {
+          "name" : "minAmount",
+          "in" : "query",
+          "description" : "Least amount (the magnitude, whatever the direction), inclusive.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "example" : "100.00",
+            "pattern" : "^\\d{1,15}(\\.\\d{1,4})?$"
+          }
+        }, {
+          "name" : "maxAmount",
+          "in" : "query",
+          "description" : "Greatest amount (the magnitude, whatever the direction), inclusive; not below minAmount.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "example" : "2500",
+            "pattern" : "^\\d{1,15}(\\.\\d{1,4})?$"
           }
         }, {
           "name" : "API-Version",
@@ -688,6 +775,11 @@
           "instance" : {
             "type" : "string",
             "description" : "The request path."
+          },
+          "parameter" : {
+            "type" : "string",
+            "description" : "invalid-parameter only, when known: the name of the refused query parameter, as this description defines it; never a value sent.",
+            "example" : "from"
           }
         },
         "required" : [ "detail", "status", "title", "type" ]

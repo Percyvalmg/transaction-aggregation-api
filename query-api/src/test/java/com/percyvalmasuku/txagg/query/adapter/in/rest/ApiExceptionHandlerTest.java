@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -21,6 +22,8 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.accept.InvalidApiVersionException;
 import org.springframework.web.accept.MissingApiVersionException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -42,6 +45,42 @@ class ApiExceptionHandlerTest {
     void aTypeMismatchIsAnInvalidParameter() {
         assertThat(ApiExceptionHandler.codeFor(new TypeMismatchException("x", Integer.class), HttpStatus.BAD_REQUEST))
                 .isEqualTo(ProblemCode.INVALID_PARAMETER);
+    }
+
+    @Test
+    void anInvalidParameterProblemNamesTheParameterAndNothingElseOfTheRequest() {
+        ResponseEntity<Object> response = handler.invalidParameter(new InvalidParameterException("minAmount"), request);
+
+        assertFixedProblem(response, ProblemCode.INVALID_PARAMETER);
+        assertThat(((ProblemDetail) response.getBody()).getProperties())
+                .containsExactly(Map.entry("parameter", "minAmount"));
+    }
+
+    @Test
+    void springsTypeMismatchOfAParameterNamesItWithoutItsValue() throws Exception {
+        MethodArgumentTypeMismatchException mismatch = new MethodArgumentTypeMismatchException(
+                "s3cr3t", Integer.class, "limit", null, new NumberFormatException("s3cr3t"));
+
+        ResponseEntity<Object> response = handler.handleException(mismatch, request);
+
+        assertFixedProblem(response, ProblemCode.INVALID_PARAMETER);
+        ProblemDetail body = (ProblemDetail) response.getBody();
+        assertThat(body.getProperties()).containsExactly(Map.entry("parameter", "limit"));
+        assertThat(body.toString()).doesNotContain("s3cr3t");
+    }
+
+    @Test
+    void parameterOfNamesWhatSpringSaysAndOtherwiseNothing() {
+        assertThat(ApiExceptionHandler.parameterOf(new MissingServletRequestParameterException("cursor", "String")))
+                .isEqualTo("cursor");
+        assertThat(ApiExceptionHandler.parameterOf(new IllegalStateException("x"))).isNull();
+    }
+
+    @Test
+    void otherProblemsHaveNoParameterMember() {
+        ResponseEntity<Object> response = handler.unexpected(new IllegalStateException("boom"), request);
+
+        assertThat(((ProblemDetail) response.getBody()).getProperties()).isNullOrEmpty();
     }
 
     @ParameterizedTest

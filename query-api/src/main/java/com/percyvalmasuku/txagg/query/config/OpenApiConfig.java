@@ -1,6 +1,7 @@
 package com.percyvalmasuku.txagg.query.config;
 
 import com.percyvalmasuku.txagg.query.adapter.in.rest.ProblemCode;
+import com.percyvalmasuku.txagg.query.adapter.in.rest.Problems;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.IntegerSchema;
@@ -123,6 +124,10 @@ public class OpenApiConfig {
                 .addProperty("detail", new StringSchema()
                         .description("Fixed per code; never repeats a value the request sent."))
                 .addProperty("instance", new StringSchema().description("The request path."))
+                .addProperty(Problems.PARAMETER, new StringSchema()
+                        .example("from")
+                        .description("invalid-parameter only, when known: the name of the refused query "
+                                + "parameter, as this description defines it; never a value sent."))
                 .required(List.of("type", "title", "status", "detail"));
     }
 }
