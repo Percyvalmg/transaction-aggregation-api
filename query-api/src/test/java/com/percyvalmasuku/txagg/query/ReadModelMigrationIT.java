@@ -69,7 +69,7 @@ class ReadModelMigrationIT {
     }
 
     @Test
-    void holdsTheCanonicalFieldsBusinessDateCategoryStatusAndRuleset() throws Exception {
+    void holdsTheCanonicalFieldsBusinessDateCategoryStatusRulesetAndOverrideTime() throws Exception {
         List<String> columns = DATABASE.asAdmin("""
                 select column_name || ' ' || data_type
                        || coalesce('(' || numeric_precision || ',' || numeric_scale || ')', '')
@@ -94,7 +94,8 @@ class ReadModelMigrationIT {
                 "masked_card_ref text null",
                 "category_code text null",
                 "categorisation_status text not null",
-                "ruleset_version integer(32,0) null");
+                "ruleset_version integer(32,0) null",
+                "overridden_at timestamp with time zone null");
         assertThat(DATABASE.asAdmin("""
                         select a.attname from pg_index i
                           join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
@@ -128,11 +129,11 @@ class ReadModelMigrationIT {
     }
 
     @Test
-    void migrationsAreTheReadModelTheListIndexTheTaxonomyTheRollupsTheFilterIndexesAndItsReference() throws Exception {
+    void migrationsAreTheReadModelTheListIndexTheTaxonomyTheRollupsTheFilterIndexesTheOverrideTimeAndItsReference() throws Exception {
         assertThat(DATABASE.asAdmin("select coalesce(version, 'R') || ' ' || description"
                         + " from query.flyway_schema_history where success order by installed_rank"))
                 .containsExactly("1 read model", "2 transaction list index", "3 taxonomy", "4 categorised read model",
-                        "5 daily rollup", "7 transaction filter indexes", "R taxonomy");
+                        "5 daily rollup", "7 transaction filter indexes", "8 transaction overridden at", "R taxonomy");
     }
 
     @Test
@@ -175,6 +176,19 @@ class ReadModelMigrationIT {
         assertThatThrownBy(() -> insert(unknownCode)).hasMessageContaining("read_transaction_category_fk");
         assertThatThrownBy(() -> insert(noRuleset)).hasMessageContaining("read_transaction_categorised_ruleset_ck");
         assertThatThrownBy(() -> insert(zeroRuleset)).hasMessageContaining("read_transaction_ruleset_version_ck");
+    }
+
+    @Test
+    void theOverrideTimeComesWithNoConstraintOfItsOwn() throws Exception {
+        assertThat(DATABASE.asAdmin("select conname from pg_constraint where conrelid = 'query.read_transaction'::regclass"
+                        + " and contype <> 'n' order by 1"))
+                .as("V8 adds the overridden_at column only")
+                .containsExactly("read_transaction_amount_ck", "read_transaction_categorised_ruleset_ck",
+                        "read_transaction_category_fk", "read_transaction_currency_ck", "read_transaction_direction_ck",
+                        "read_transaction_masked_card_ref_ck", "read_transaction_mcc_ck",
+                        "read_transaction_pending_category_ck", "read_transaction_pkey",
+                        "read_transaction_ruleset_version_ck", "read_transaction_source_ck",
+                        "read_transaction_status_ck");
     }
 
     @Test

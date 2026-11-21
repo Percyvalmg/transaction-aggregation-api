@@ -46,7 +46,7 @@ class TransactionFiltersApiIT {
     private static final String PROBLEM_JSON = "application/problem+json";
     private static final String COLUMNS = "transaction_id, customer_id, source, source_txn_id, amount, currency,"
             + " direction, transacted_at, business_date, description, mcc, masked_card_ref, category_code,"
-            + " categorisation_status, ruleset_version";
+            + " categorisation_status, ruleset_version, overridden_at";
 
     /** The seeded transactions of {@link #customer}; the other customer has copies of them. */
     private static final List<Seed> SEEDED = List.of(
@@ -348,11 +348,12 @@ class TransactionFiltersApiIT {
         boolean card = seed.source().equals("CARD");
         String category = seed.category() == null ? "null" : "'" + seed.category() + "'";
         String ruleset = seed.status().equals("CATEGORISED") ? "1" : "null";
+        String overriddenAt = seed.status().equals("OVERRIDDEN") ? "'2026-11-20T08:00:00Z'" : "null";
         DATABASE.asAdmin("insert into query.read_transaction (" + COLUMNS + ") values ('" + id + "', '" + owner
                 + "', '" + seed.source() + "', 'S-" + id + "', " + seed.amountText() + ", 'ZAR', '" + seed.direction()
                 + "', '" + seed.at() + "', '" + seed.businessDate() + "', 'Synthetic', "
                 + (card ? "'5411', '****1234'" : "null, null") + ", " + category + ", '" + seed.status() + "', "
-                + ruleset + ")");
+                + ruleset + ", " + overriddenAt + ")");
         return id;
     }
 

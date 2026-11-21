@@ -73,7 +73,7 @@ development_status:
   5-1-a-customer-fetches-one-transaction: done
   5-2-a-customer-filters-their-transactions: done
   5-3-a-customer-searches-their-transactions: backlog
-  5-4-a-customer-overrides-a-category-and-it-sticks: backlog
+  5-4-a-customer-overrides-a-category-and-it-sticks: done
   epic-5-retrospective: optional
 
   epic-6: done

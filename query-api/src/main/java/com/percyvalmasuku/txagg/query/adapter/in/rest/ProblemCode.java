@@ -23,6 +23,8 @@ public enum ProblemCode {
             "The resource does not support this HTTP method."),
     NOT_ACCEPTABLE("not-acceptable", HttpStatus.NOT_ACCEPTABLE, "Not acceptable",
             "The resource cannot be represented in any media type the request accepts."),
+    UNKNOWN_CATEGORY("unknown-category", HttpStatus.UNPROCESSABLE_CONTENT, "Unknown category",
+            "The category code is not in the taxonomy; see GET /categories for the codes."),
     UNSUPPORTED_MEDIA_TYPE("unsupported-media-type", HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported media type",
             "The request body has a media type the resource does not accept."),
     SERVICE_UNAVAILABLE("service-unavailable", HttpStatus.SERVICE_UNAVAILABLE, "Service unavailable",

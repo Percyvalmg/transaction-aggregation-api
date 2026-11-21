@@ -24,6 +24,8 @@ import java.util.regex.Pattern;
  *     {@link CategorisationStatus#PENDING}
  * @param rulesetVersion the positive version of the rule set that categorised it; required when
  *     {@code status} is {@link CategorisationStatus#CATEGORISED}, otherwise possibly null
+ * @param overriddenAt when the customer last chose the category; set exactly when {@code status} is
+ *     {@link CategorisationStatus#OVERRIDDEN}
  */
 public record ReadTransaction(
         UUID transactionId,
@@ -40,7 +42,8 @@ public record ReadTransaction(
         String maskedCardRef,
         String categoryCode,
         CategorisationStatus status,
-        Integer rulesetVersion) {
+        Integer rulesetVersion,
+        Instant overriddenAt) {
 
     /** The scale of {@code numeric(19,4)}. */
     public static final int AMOUNT_SCALE = 4;
@@ -96,6 +99,12 @@ public record ReadTransaction(
         if (maskedCardRef != null && !MASKED_CARD_REF.matcher(maskedCardRef).matches()) {
             throw new IllegalArgumentException("maskedCardRef must be four asterisks and four digits");
         }
+        requireCategorisation(status, categoryCode, rulesetVersion, overriddenAt);
+    }
+
+    /** The invariants of where the transaction stands in categorisation. */
+    private static void requireCategorisation(
+            CategorisationStatus status, String categoryCode, Integer rulesetVersion, Instant overriddenAt) {
         if ((status == CategorisationStatus.PENDING) != (categoryCode == null)) {
             throw new IllegalArgumentException("a category is set exactly when the status is not PENDING");
         }
@@ -107,6 +116,9 @@ public record ReadTransaction(
         }
         if (status == CategorisationStatus.CATEGORISED && rulesetVersion == null) {
             throw new IllegalArgumentException("a categorised transaction has a rulesetVersion");
+        }
+        if ((status == CategorisationStatus.OVERRIDDEN) != (overriddenAt != null)) {
+            throw new IllegalArgumentException("overriddenAt is set exactly when the status is OVERRIDDEN");
         }
     }
 
@@ -134,7 +146,7 @@ public record ReadTransaction(
         return new ReadTransaction(
                 transactionId, customerId, source, sourceTxnId, amount, currency, direction, transactedAt,
                 BusinessDate.of(transactedAt, businessZone), description, mcc, maskedCardRef,
-                null, CategorisationStatus.PENDING, null);
+                null, CategorisationStatus.PENDING, null, null);
     }
 
     /**
@@ -148,7 +160,22 @@ public record ReadTransaction(
         return new ReadTransaction(
                 transactionId, customerId, source, sourceTxnId, amount, currency, direction, transactedAt,
                 businessDate, description, mcc, maskedCardRef, categoryCode, CategorisationStatus.CATEGORISED,
-                rulesetVersion);
+                rulesetVersion, null);
+    }
+
+    /**
+     * This transaction with the category the customer chose at {@code at}: status {@code OVERRIDDEN},
+     * the rule set's version kept, whatever it held before.
+     *
+     * @throws IllegalArgumentException when the code breaks an invariant of the read model
+     */
+    public ReadTransaction overridden(String categoryCode, Instant at) {
+        require(categoryCode, "categoryCode");
+        require(at, "at");
+        return new ReadTransaction(
+                transactionId, customerId, source, sourceTxnId, amount, currency, direction, transactedAt,
+                businessDate, description, mcc, maskedCardRef, categoryCode, CategorisationStatus.OVERRIDDEN,
+                rulesetVersion, at);
     }
 
     private static BigDecimal amount(BigDecimal amount) {

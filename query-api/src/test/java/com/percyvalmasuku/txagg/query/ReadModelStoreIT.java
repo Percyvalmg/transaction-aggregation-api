@@ -67,7 +67,7 @@ class ReadModelStoreIT {
                 id, UUID.randomUUID(), ReadTransaction.Source.CARD, "C-42", new BigDecimal("999999999999999.9999"),
                 "ZAR", ReadTransaction.Direction.CREDIT, Instant.parse("2026-11-16T23:30:00.123Z"),
                 LocalDate.parse("2026-11-17"), "Synthetic purchase", "0742", "****1234", null,
-                CategorisationStatus.PENDING, null);
+                CategorisationStatus.PENDING, null, null);
 
         Boolean inserted = transaction.execute(status -> store.insert(pending));
         Boolean insertedAgain = transaction.execute(status -> store.insert(pending));
@@ -78,13 +78,18 @@ class ReadModelStoreIT {
         ReadTransaction categorised = new ReadTransaction(
                 id, pending.customerId(), ReadTransaction.Source.EFT, "E-7", new BigDecimal("0.0001"), "USD",
                 ReadTransaction.Direction.DEBIT, Instant.parse("2026-11-15T08:00:00Z"), LocalDate.parse("2026-11-15"),
-                "Another description", null, null, "STOCK_AND_SUPPLIES", CategorisationStatus.CATEGORISED, 7);
+                "Another description", null, null, "STOCK_AND_SUPPLIES", CategorisationStatus.CATEGORISED, 7, null);
         transaction.executeWithoutResult(status -> {
             assertThat(store.lock(id)).contains(pending);
             store.update(categorised);
         });
 
         assertThat(lock(id)).contains(categorised);
+
+        ReadTransaction overridden = categorised.overridden("TRANSFERS", Instant.parse("2026-11-21T08:00:00.123456Z"));
+        transaction.executeWithoutResult(status -> store.update(overridden));
+
+        assertThat(lock(id)).contains(overridden);
         assertThat(lock(UUID.randomUUID())).isEmpty();
     }
 
@@ -93,7 +98,7 @@ class ReadModelStoreIT {
         ReadTransaction absent = new ReadTransaction(
                 UUID.randomUUID(), UUID.randomUUID(), ReadTransaction.Source.POS, "P-1", BigDecimal.ONE, "ZAR",
                 ReadTransaction.Direction.DEBIT, Instant.parse("2026-11-16T10:00:00Z"), LocalDate.parse("2026-11-16"),
-                "d", null, null, null, CategorisationStatus.PENDING, null);
+                "d", null, null, null, CategorisationStatus.PENDING, null, null);
 
         assertThatThrownBy(() -> transaction.executeWithoutResult(status -> store.update(absent)))
                 .isInstanceOf(IllegalStateException.class);

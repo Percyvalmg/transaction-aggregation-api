@@ -66,7 +66,7 @@ class ReadTransactionTest {
         assertThat(new ReadTransaction(pending.transactionId(), pending.customerId(), pending.source(),
                         pending.sourceTxnId(), pending.amount(), pending.currency(), pending.direction(),
                         pending.transactedAt(), pending.businessDate(), pending.description(), pending.mcc(),
-                        pending.maskedCardRef(), "UNCATEGORISED", CategorisationStatus.CATEGORISED, 4))
+                        pending.maskedCardRef(), "UNCATEGORISED", CategorisationStatus.CATEGORISED, 4, null))
                 .isEqualTo(categorised);
     }
 
@@ -95,8 +95,40 @@ class ReadTransactionTest {
         LocalDate date = pending.businessDate();
         assertThatThrownBy(() -> new ReadTransaction(id, customer, ReadTransaction.Source.CARD, "C-1", amount, "ZAR",
                         ReadTransaction.Direction.DEBIT, at, date, "x", null, null, "UTILITIES",
-                        CategorisationStatus.CATEGORISED, null))
+                        CategorisationStatus.CATEGORISED, null, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("rulesetVersion");
+    }
+
+    @Test
+    void overriddenSetsCodeStatusAndTimeKeepsTheRulesetAndOnlyAnOverriddenRowHasATime() {
+        ReadTransaction categorised = pending("C-1", "x", Instant.parse("2026-11-16T10:00:00Z"))
+                .categorised("UTILITIES", 3);
+        Instant at = Instant.parse("2026-11-21T08:00:00Z");
+
+        ReadTransaction overridden = categorised.overridden("TRANSFERS", at);
+
+        assertThat(overridden.status()).isEqualTo(CategorisationStatus.OVERRIDDEN);
+        assertThat(overridden.categoryCode()).isEqualTo("TRANSFERS");
+        assertThat(overridden.rulesetVersion()).isEqualTo(3);
+        assertThat(overridden.overriddenAt()).isEqualTo(at);
+        assertThat(overridden.categorised("UTILITIES", 4).overriddenAt()).isNull();
+        assertThatThrownBy(() -> categorised.overridden("TRANSFERS", null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> categorised.overridden("transfers", at)).isInstanceOf(IllegalArgumentException.class);
+        UUID id = categorised.transactionId();
+        UUID customer = categorised.customerId();
+        BigDecimal amount = categorised.amount();
+        Instant transactedAt = categorised.transactedAt();
+        LocalDate date = categorised.businessDate();
+        assertThatThrownBy(() -> new ReadTransaction(id, customer, ReadTransaction.Source.CARD, "C-1", amount, "ZAR",
+                        ReadTransaction.Direction.DEBIT, transactedAt, date, "x", null, null, "UTILITIES",
+                        CategorisationStatus.CATEGORISED, 3, at))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("overriddenAt");
+        assertThatThrownBy(() -> new ReadTransaction(id, customer, ReadTransaction.Source.CARD, "C-1", amount, "ZAR",
+                        ReadTransaction.Direction.DEBIT, transactedAt, date, "x", null, null, "UTILITIES",
+                        CategorisationStatus.OVERRIDDEN, 3, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("overriddenAt");
     }
 }

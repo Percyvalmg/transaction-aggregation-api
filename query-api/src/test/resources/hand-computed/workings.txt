@@ -8,23 +8,28 @@ Rules applied
   inflow = credits, outflow = debits, net = inflow - outflow.
 - Spend: categorised debits whose category is not TRANSFERS; UNCATEGORISED counts. Credits never.
 - Awaiting categorisation: pending debits only (T10 is a pending credit: cash flow only).
+- Overrides (Story 5.4): an overridden transaction counts under the category the customer chose,
+  whatever the categoriser said before or after. T13 (categorised UTILITIES) is overridden to
+  TRANSFERS: cash flow only, in no spend. T14 (pending) is overridden to UTILITIES: spend, no longer
+  awaiting categorisation. A rule set 2 categorisation sent after each override changes nothing.
 
 Business dates
   2026-10-30  T01 T02 T03 U01, and T12 (late, 22:30)
   2026-10-31  T04 T05 T06
-  2026-11-01  T07 (23:00 UTC on 31 Oct = 01:00 on 1 Nov) T08 U02 U04
-  2026-11-02  T09 T10 T11 (23:59:59) U03
+  2026-11-01  T07 (23:00 UTC on 31 Oct = 01:00 on 1 Nov) T08 T13 U02 U04
+  2026-11-02  T09 T10 T11 (23:59:59) T14 U03
   outside     X01 (2026-10-29 23:59:59) and X02 (2026-11-03 00:00): in no figure below
 
 ZAR cash flow by day (after the late arrival)
   10-30  in 1500.0000                     out 249.9900 + 1200.0000 + 10.0101 = 1460.0001  net   39.9999
   10-31  in  320.1234                     out 500.0000 + 75.5050          =  575.5050  net -255.3816
-  11-01  in    0.0000                     out  88.8800 + 42.4200          =  131.3000  net -131.3000
-  11-02  in 1000.0000 + 60.0000 = 1060.0000  out  19.9999                    =   19.9999  net 1040.0001
-  total  in 2880.1234  out 2186.8050  net 693.3184  (= 39.9999 - 255.3816 - 131.3000 + 1040.0001)
-  week   10-30..11-01  in 1820.1234  out 2166.8051  net -346.6817;  11-02  as the day
+  11-01  in    0.0000                     out  88.8800 + 42.4200 + 40.0000 =  171.3000  net -171.3000
+  11-02  in 1000.0000 + 60.0000 = 1060.0000  out  19.9999 + 25.0000          =   44.9999  net 1015.0001
+  total  in 2880.1234  out 2251.8050  net 628.3184  (= 39.9999 - 255.3816 - 171.3000 + 1015.0001)
+  week   10-30..11-01  in 1820.1234  out 2206.8051  net -386.6817;  11-02  as the day
   month  10-30..10-31  in 1820.1234  out 2035.5051  net -215.3817
-         11-01..11-02  in 1060.0000  out  151.2999  net  908.7001
+         11-01..11-02  in 1060.0000  out  216.2999  net  843.7001
+  (the overrides move no amount between days or directions: T13 and T14 count in cash flow as any debit)
 
 USD cash flow by day
   10-30  in 0  out 12.3456  net -12.3456
@@ -35,20 +40,23 @@ USD cash flow by day
   week   10-30..11-01  in 250.0000  out 42.3456  net 207.6544;  11-02  as the day
   month  10-30..10-31  in 0  out 12.3456  net -12.3456;  11-01..11-02  in 250.0000  out 37.6544  net 212.3456
 
-ZAR spend (T04 is a transfer: out; T08 awaits categorisation)
-  T02 249.9900 + T03 1200.0000 + T12 10.0101 + T05 75.5050 + T07 88.8800 + T11 19.9999 = 1644.3850
+ZAR spend (T04 and T13, overridden, are transfers: out; T08 awaits categorisation; T14 overridden in)
+  T02 249.9900 + T03 1200.0000 + T12 10.0101 + T05 75.5050 + T07 88.8800 + T11 19.9999
+    + T14 25.0000 = 1669.3850
   awaiting T08 42.4200
-  check: spend 1644.3850 + transfers 500.0000 + awaiting 42.4200 = debits 2186.8050
-  by day    10-30 1460.0001 | 10-31 75.5050 | 11-01 88.8800 (awaiting 42.4200) | 11-02 19.9999
-  by week   10-30..11-01 1624.3851 (awaiting 42.4200) | 11-02 19.9999
-  by month  10-30..10-31 1535.5051 | 11-01..11-02 108.8799 (awaiting 42.4200)
-  by source CARD 249.9900 + 10.0101 = 260.0001 (awaiting 42.4200) | EFT 1200.0000
+  check: spend 1669.3850 + transfers 500.0000 + 40.0000 + awaiting 42.4200 = debits 2251.8050
+  by day    10-30 1460.0001 | 10-31 75.5050 | 11-01 88.8800 (awaiting 42.4200)
+            11-02 19.9999 + 25.0000 = 44.9999
+  by week   10-30..11-01 1624.3851 (awaiting 42.4200) | 11-02 44.9999
+  by month  10-30..10-31 1535.5051 | 11-01..11-02 88.8800 + 44.9999 = 133.8799 (awaiting 42.4200)
+  by source CARD 249.9900 + 10.0101 + 25.0000 = 285.0001 (awaiting 42.4200) | EFT 1200.0000
             CASH_VOUCHER 75.5050 | POS 88.8800 + 19.9999 = 108.8799
   by group  COST_OF_SALES 249.9900 (STOCK_AND_SUPPLIES)
-            OPERATING 1200.0000 + 88.8800 + 19.9999 + 10.0101 = 1318.8900
-              (RENT_AND_PREMISES, UTILITIES, TELECOMS_AND_INTERNET, FUEL_AND_TRANSPORT: taxonomy order)
+            OPERATING 1200.0000 + 113.8800 + 19.9999 + 10.0101 = 1343.8900
+              (RENT_AND_PREMISES, UTILITIES 88.8800 + 25.0000 = 113.8800, TELECOMS_AND_INTERNET,
+               FUEL_AND_TRANSPORT: taxonomy order)
             UNCATEGORISED 75.5050
-            249.9900 + 1318.8900 + 75.5050 = 1644.3850
+            249.9900 + 1343.8900 + 75.5050 = 1669.3850
 
 USD spend (U04 is a transfer: out; U03 awaits categorisation)
   U01 12.3456 = 12.3456; awaiting U03 7.6544
