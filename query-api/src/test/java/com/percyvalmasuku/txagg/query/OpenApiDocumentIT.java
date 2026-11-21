@@ -97,6 +97,34 @@ class OpenApiDocumentIT {
         assertThat(byName.get("from").get("schema").get("format").asString()).isEqualTo("date");
     }
 
+    @Test
+    void documentsTheFourAggregateEndpointsWithTheirParametersAndSpendRules() throws Exception {
+        JsonNode paths = JsonMapper.shared().readTree(ComposeFile.path(COMMITTED).toFile()).get("paths");
+        Map<String, List<String>> parameters = Map.of(
+                "/aggregates/cash-flow", List.of("from", "to", "granularity"),
+                "/aggregates/spend/by-category", List.of("from", "to"),
+                "/aggregates/spend/by-period", List.of("from", "to", "granularity"),
+                "/aggregates/spend/by-source", List.of("from", "to"));
+
+        parameters.forEach((path, names) -> {
+            JsonNode get = paths.path(path).path("get");
+            assertThat(get.isMissingNode()).as("GET %s documented", path).isFalse();
+            List<JsonNode> query = get.path("parameters").valueStream()
+                    .filter(parameter -> parameter.path("in").asString().equals("query"))
+                    .toList();
+            assertThat(query).extracting(parameter -> parameter.path("name").asString())
+                    .as("query parameters of %s", path)
+                    .containsExactlyInAnyOrderElementsOf(names);
+            assertThat(query).as("query parameters of %s required", path)
+                    .allMatch(parameter -> parameter.path("required").asBoolean());
+            if (path.contains("/spend/")) {
+                assertThat(get.path("description").asString()).as("description of %s", path)
+                        .contains("awaitingCategorisation")
+                        .containsIgnoringCase("transfers");
+            }
+        });
+    }
+
     private static JsonNode generated() throws Exception {
         HttpResponse<String> response = api.get("/v3/api-docs");
         assertThat(response.statusCode()).isEqualTo(200);
