@@ -195,11 +195,22 @@
   summary: V7 is created before V5 and V6 (owned by Stories 4.1 and another in flight); a database that applies V7 first fails Flyway validation when V5/V6 arrive unless they are merged first or `outOfOrder` is enabled (medium).
   evidence: Fresh databases (tests, `down -v`) apply in order and are unaffected; only a persistent dev volume migrated on this branch before V5/V6 merge is hit.
 
+## Story 4.3 (2026-11-21)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-3-a-customer-retrieves-spend-by-period-and-by-source.md`
+  summary: The spend rule is written once for 4.3 (`SpendQuery.SPENDING_DEBITS`, `SPEND`, `AWAITING`, `bindRule`); Story 4.2's by-category query, built in parallel, should be refactored to use it so the three spend endpoints cannot drift apart (medium).
+  evidence: The two stories ran in parallel worktrees; whichever merges second takes on the other's rule. The cross-endpoint agreement of `totalSpend` and `awaitingCategorisation` is checked by-period against by-source in `SpendApiIT`, but not yet against by-category.
+  status: closed by the merge of Story 4.2 onto 4.3 (2026-11-21): `SpendByCategoryQuery` takes the rule from `SpendQuery` (`SPENDING_DEBITS`, `SPEND`, `AWAITING`, `bindRule`), `SpendRollups` is gone, and `SpendApiIT` checks that per currency by-category `totalSpend` and `awaitingCategorisation` equal the sums by period and by source.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-3-a-customer-retrieves-spend-by-period-and-by-source.md`
+  summary: A currency with only credits or only transfers in the range has no block on the spend endpoints, while cash flow lists it (low).
+  evidence: Chosen to match "each source with spend or pending debits" and 4.2's "groups with spend"; settle alongside 4.2 if the by-category endpoint lists such a currency with zeros.
+
 ## Deferred from: code review of story 4.2 (2026-11-21)
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-2-a-customer-retrieves-spend-by-category-and-group.md`
   summary: Story 4.3 built its spend queries in parallel; once either PR merges, the other should take the spend rule from `SpendRollups` (`DEBITS`, `SPEND`, `AWAITING`, `bind`) so it is written once (medium).
   evidence: The two stories ran in separate worktrees; `AggregateQueriesTest.spendQueries` is where 4.3's query classes join the check that they use `SpendRollups` and never name `excluded_from_spend` or `'DEBIT'`.
+  status: closed by the merge of Story 4.2 onto 4.3 (2026-11-21): `SpendByCategoryQuery` takes the rule from `SpendQuery` (`SPENDING_DEBITS`, `SPEND`, `AWAITING`, `bindRule`), `SpendRollups` is gone, and `SpendApiIT` checks that per currency by-category `totalSpend` and `awaitingCategorisation` equal the sums by period and by source.
 - source_spec: `_bmad-output/implementation-artifacts/spec-4-2-a-customer-retrieves-spend-by-category-and-group.md`
   summary: `OVERRIDDEN` debits count toward spend through their rollup category like `CATEGORISED` ones, but no test drives an override, since the override transition is Story 5.4's (low).
   evidence: `RollupKey.of` keys every non-`PENDING` row by its category whatever the status; 5.4 should add an override case to `SpendByCategoryApiIT` beside its reconciliation extension.

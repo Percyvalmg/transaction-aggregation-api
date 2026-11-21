@@ -11,16 +11,16 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Aggregate endpoints read the daily rollups only (AD-9): the query class of each one names
- * {@code daily_rollup}, itself or through {@link SpendRollups}, and never {@code read_transaction},
+ * {@code daily_rollup}, itself or through {@link SpendQuery}, and never {@code read_transaction},
  * nor reuses the read model's queries. Stories 4.2 and 4.3 add their query classes here.
  */
 class AggregateQueriesTest {
 
     static List<Class<?>> aggregateQueries() {
-        return List.of(CashFlowQuery.class, SpendRollups.class);
+        return List.of(CashFlowQuery.class, SpendQuery.class);
     }
 
-    /** Spend queries take the rollups, and the spend rules, from {@link SpendRollups}. */
+    /** Other spend queries take the rollups, and the spend rule, from {@link SpendQuery}. */
     static List<Class<?>> spendQueries() {
         return List.of(SpendByCategoryQuery.class);
     }
@@ -38,20 +38,20 @@ class AggregateQueriesTest {
 
     @ParameterizedTest
     @MethodSource("spendQueries")
-    void takesTheSpendRulesFromSpendRollups(Class<?> query) throws Exception {
-        assertThat(source(query)).contains("SpendRollups.DEBITS", "SpendRollups.SPEND", "SpendRollups.AWAITING",
-                        "SpendRollups.bind")
+    void takesTheSpendRuleFromSpendQuery(Class<?> query) throws Exception {
+        assertThat(source(query)).contains("SpendQuery.SPENDING_DEBITS", "SpendQuery.SPEND", "SpendQuery.AWAITING",
+                        "SpendQuery.bindRule")
                 .doesNotContain("read_transaction")
                 .doesNotContain(JdbcReadModelStore.class.getSimpleName())
                 .doesNotContain(TransactionListQuery.class.getSimpleName())
                 .doesNotContain("excluded_from_spend")
-                .doesNotContainPattern("(?<!SpendRollups\\.)DEBIT");
+                .doesNotContainPattern("(?<!SpendQuery\\.SPENDING_)DEBIT");
     }
 
     @Test
-    void spendRollupsJoinTheDailyRollupsToTheTaxonomyTables() throws Exception {
-        assertThat(source(SpendRollups.class)).contains("from daily_rollup r", "join category c",
-                "join category_group g", "excluded_from_spend", "r.direction = 'DEBIT'");
+    void theSpendRuleJoinsTheDailyRollupsToTheTaxonomyTables() throws Exception {
+        assertThat(source(SpendQuery.class)).contains("from daily_rollup r", "join category c",
+                "join category_group g", "excluded_from_spend", "r.direction = :debit");
     }
 
     private static String source(Class<?> type) throws Exception {

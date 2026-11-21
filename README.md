@@ -208,6 +208,24 @@ curl -s "http://localhost:8080/aggregates/spend/by-category?from=2026-11-01&to=2
 #  "categories":[{"code":"UTILITIES","name":"Utilities","total":"…"},…]},…]}]}
 ```
 
+Spend by period takes `granularity` as cash flow does and
+lists every period with its `spend` and `awaitingCategorisation`; spend by source lists each source
+(`CARD`, `EFT`, `CASH_VOUCHER`, `POS`) with spend or debits awaiting categorisation in the range. Unlike
+cash flow, a currency with neither spend nor debits awaiting categorisation in the range (only
+credits or transfers) has no block on any spend endpoint. For the same range, each currency's
+`totalSpend` and `awaitingCategorisation` are the same on all three:
+
+```sh
+curl -s "http://localhost:8080/aggregates/spend/by-period?from=2026-11-01&to=2026-11-30&granularity=month" \
+  -H "Authorization: Bearer $TOKEN"
+# {"from":"2026-11-01","to":"2026-11-30","granularity":"month","currencies":[{"currency":"ZAR",
+#  "totalSpend":"…","awaitingCategorisation":"…","periods":[{"start":"2026-11-01","end":"2026-11-30",…}]}]}
+curl -s "http://localhost:8080/aggregates/spend/by-source?from=2026-11-01&to=2026-11-30" \
+  -H "Authorization: Bearer $TOKEN"
+# {"from":"2026-11-01","to":"2026-11-30","currencies":[{"currency":"ZAR","totalSpend":"…",
+#  "awaitingCategorisation":"…","sources":[{"source":"CARD","spend":"…","awaitingCategorisation":"…"},…]}]}
+```
+
 ## Sync on demand
 
 `ingestion-service` (host port **8081**) fetches a customer's sources now, instead of at the next

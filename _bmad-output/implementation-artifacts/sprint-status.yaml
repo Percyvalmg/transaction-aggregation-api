@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 11-16-2026 18:29
-last_updated: 2026-11-20
+last_updated: 2026-11-21
 project: transaction-aggregation-api
 project_key: NOKEY
 tracking_system: file-system
@@ -62,24 +62,24 @@ development_status:
   3-5-a-categoriser-outage-delays-categories-not-visibility: done
   epic-3-retrospective: optional
 
-  epic-4: backlog
-  4-1-a-customer-retrieves-their-cash-flow: backlog
-  4-2-a-customer-retrieves-spend-by-category-and-group: backlog
+  epic-4: in-progress
+  4-1-a-customer-retrieves-their-cash-flow: done
+  4-2-a-customer-retrieves-spend-by-category-and-group: done
   4-3-a-customer-retrieves-spend-by-period-and-by-source: backlog
   4-4-aggregates-match-hand-computed-totals: backlog
   epic-4-retrospective: optional
 
-  epic-5: backlog
-  5-1-a-customer-fetches-one-transaction: backlog
-  5-2-a-customer-filters-their-transactions: backlog
+  epic-5: in-progress
+  5-1-a-customer-fetches-one-transaction: done
+  5-2-a-customer-filters-their-transactions: done
   5-3-a-customer-searches-their-transactions: backlog
   5-4-a-customer-overrides-a-category-and-it-sticks: backlog
   epic-5-retrospective: optional
 
-  epic-6: in-progress
+  epic-6: done
   6-1-a-customer-requests-a-sync-and-follows-it: done
   6-2-one-sync-at-a-time-with-a-cooldown: done
-  6-3-sync-is-proven-end-to-end-with-one-token-for-two-services: backlog
+  6-3-sync-is-proven-end-to-end-with-one-token-for-two-services: done
   epic-6-retrospective: optional
 
   epic-7: backlog

@@ -35,7 +35,9 @@ public class OpenApiConfig {
     private static final Set<String> RESPONSE_SCHEMAS = Set.of("TransactionPage", "TransactionView", "CategoryView",
             "TaxonomyView", "TaxonomyGroupView", "TaxonomyCategoryView",
             "CashFlowView", "CurrencyCashFlowView", "PeriodCashFlowView",
-            "SpendByCategoryView", "CurrencySpendView", "GroupSpendView", "CategorySpendView");
+            "SpendByCategoryView", "CurrencySpendView", "GroupSpendView", "CategorySpendView",
+            "SpendByPeriodView", "CurrencySpendByPeriodView", "PeriodSpendView",
+            "SpendBySourceView", "CurrencySpendBySourceView", "SourceSpendView");
     private static final String PROBLEM_REF = "#/components/schemas/" + PROBLEM;
 
     /** The refusals every operation can answer, besides its own success. */

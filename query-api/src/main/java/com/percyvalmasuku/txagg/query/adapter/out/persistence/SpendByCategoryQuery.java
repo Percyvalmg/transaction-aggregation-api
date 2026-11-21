@@ -10,7 +10,8 @@ import org.springframework.stereotype.Repository;
 /**
  * One customer's spend per currency and category, with the category's group (FR25, FR29; AD-13:
  * read endpoints call it directly). Group and category come from joining the daily rollups to the
- * taxonomy tables, by the rules of {@link SpendRollups}; the read model's transactions are never read.
+ * taxonomy tables, by the spend rule of {@link SpendQuery}; the read model's transactions are never
+ * read.
  */
 @Repository
 public class SpendByCategoryQuery {
@@ -19,11 +20,11 @@ public class SpendByCategoryQuery {
             select r.currency,
                    g.code as group_code, g.name as group_name,
                    c.code as category_code, c.name as category_name,
-                   sum(%s) as spend, sum(%s) as awaiting
+                   %s as spend, %s as awaiting
             %s
              group by r.currency, g.position, g.code, g.name, c.position, c.code, c.name
              order by r.currency, g.position nulls last, c.position nulls last
-            """.formatted(SpendRollups.SPEND, SpendRollups.AWAITING, SpendRollups.DEBITS);
+            """.formatted(SpendQuery.SPEND, SpendQuery.AWAITING, SpendQuery.SPENDING_DEBITS);
 
     private final JdbcClient jdbc;
 
@@ -36,7 +37,7 @@ public class SpendByCategoryQuery {
      * order of groups and categories; the line awaiting categorisation, without category, last.
      */
     public List<SpendByCategory.Line> lines(UUID customerId, DateRange range) {
-        return SpendRollups.bind(jdbc.sql(LINES), customerId, range)
+        return SpendQuery.bindRule(jdbc.sql(LINES), customerId, range)
                 .query((rs, row) -> new SpendByCategory.Line(
                         rs.getString("currency"),
                         rs.getString("group_code"),

@@ -18,8 +18,10 @@ final class AggregateParameters {
 
     /** The descriptions of {@code from} and {@code to}, the same on every aggregate endpoint. */
     static final String FROM_DESCRIPTION = "First business date, inclusive (ISO date).";
-    static final String TO_DESCRIPTION = "Last business date, inclusive (ISO date); not before from, and at most 366 "
-            + "days counted inclusively.";
+    static final String TO_DESCRIPTION = "Last business date, inclusive (ISO date); not before from, and at most "
+            + DateRange.MAX_DAYS + " days counted inclusively.";
+    static final String GRANULARITY_DESCRIPTION =
+            "Period length: a day, an ISO week (Monday to Sunday) or a calendar month.";
 
     private AggregateParameters() {}
 
