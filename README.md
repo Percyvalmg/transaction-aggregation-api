@@ -1,78 +1,237 @@
 # Transaction Aggregation API
 
-Collects a customer's transactions from several sources, categorises them, and serves them with
-aggregates through an authenticated API. This is the platform skeleton: every container starts and
-reports healthy, and the business behaviour arrives story by story.
+Collects a customer's transactions from four mock sources (card, EFT and bank transfer, cash
+voucher, merchant point of sale), gives each one a category from a fixed small-business taxonomy,
+and serves the transactions and their aggregates through an authenticated REST API. Three services
+share only Kafka events: `ingestion-service` polls the sources and publishes each stored
+transaction through a transactional outbox, `categoriser-service` categorises them, and `query-api`
+keeps the read model and serves it. `mock-sources` stands in for the four sources. Everything runs
+locally under Docker Compose; all data is synthetic.
 
-## Prerequisite
+- [Prerequisites](#prerequisites)
+- [Start](#start)
+- [Walkthrough](#walkthrough): token, transactions of all four sources, taxonomy, aggregates,
+  override, sync, a failing source, a categoriser outage
+- [Build and test](#build-and-test)
+- [Documentation](#documentation)
+- [Known limitations](#known-limitations)
+- Reference: [categorisation](#categorisation), [filtering](#filtering-transactions),
+  [overrides](#overriding-a-category), [aggregates](#aggregates), [sync](#sync-on-demand),
+  [host ports](#host-ports), [mock sources](#mock-sources),
+  [failing a source](#fail-and-heal-a-source), [Sonar check](#sonar-check-before-a-pr)
 
-Docker with Compose, with at least 6 GB of memory available to Docker (the containers' limits add
-up to about 5.2 GB; Docker Desktop's default of 8 GB is enough). No JDK is needed: the images build
-the code. The commands below use `curl`, `grep`, `cut` and `sed`.
+## Prerequisites
 
-## Run it
+- Docker with Compose v2, with at least 6 GB of memory available to Docker. The containers' limits
+  add up to about 5.2 GB; Docker Desktop's default of 8 GB is enough. In a rehearsal of the
+  walkthrough the whole stack used about 3.5 GB at its peak, and each JVM service ran within a few
+  MiB of its 384 MiB limit without being killed.
+- The first start downloads the images and builds the four application images: about 4 to 5
+  minutes on a fast connection (on a GitHub Actions runner the images build in about 1 minute and
+  every service is healthy about 3.5 minutes later). Allow up to 10 minutes.
+- `curl`, `grep`, `cut`, `sed`, `sort`, `uniq` and `date`, in bash or zsh. The walkthrough needs nothing
+  else: no JDK, since the images build the code.
+- Host ports 8080, 8081, 8082, 8180 and 3000 free on `127.0.0.1` (each can be changed in `.env`).
+- Only for [Build and test](#build-and-test): JDK 25 (Temurin). The integration tests start
+  containers through Testcontainers and the end-to-end suite stops and starts a compose service, so
+  they run on the host, next to Docker.
 
-From the repository root, in order. Keycloak answers on host port **8180**, `query-api` on host
-port **8080**.
+## Start
 
-1. Start everything and wait until every service is healthy:
+From the repository root:
 
-   ```sh
-   cp .env.example .env && docker compose up --detach --wait
-   ```
+```sh
+cp .env.example .env && docker compose up --detach --wait
+```
 
-   The first start downloads the images and builds the four application images in one shared
-   build stage: expect about 4 minutes on a fast connection (measured on a GitHub Actions runner),
-   and allow up to 10. Later starts, with the images built, take about 2 minutes on a CI runner and
-   under a minute on a recent laptop; Keycloak is the last service to report healthy.
+It returns once all nine containers are healthy; Keycloak is the last. Later starts, with the
+images built, take under a minute on a recent laptop. `.env.example` holds throwaway, local-only
+values; compose stops with a message naming the variable if a password is missing.
 
-2. Get a token for the demo user `demo-spaza` from Keycloak (host port 8180). The password is
-   `KEYCLOAK_DEMO_PASSWORD` from `.env`:
+The public API is served on two host ports, each with its Swagger UI (open without a token; use
+**Authorize** with the token of walkthrough step 1 to try a call):
 
-   ```sh
-   TOKEN=$(curl -sf http://localhost:8180/realms/txagg/protocol/openid-connect/token \
-     -d grant_type=password -d client_id=txagg-cli -d username=demo-spaza \
-     --data-urlencode "password=$(grep '^KEYCLOAK_DEMO_PASSWORD=' .env | cut -d= -f2-)" \
-     | sed -nE 's/.*"access_token":"([^"]+)".*/\1/p')
-   [ -n "$TOKEN" ] || echo "No token: check KEYCLOAK_DEMO_PASSWORD in .env and that keycloak is healthy (docker compose ps)"
-   ```
+| Service | Serves | Swagger UI |
+| --- | --- | --- |
+| `query-api`, port **8080** | transactions, categories, aggregates, category overrides | http://localhost:8080/swagger-ui.html |
+| `ingestion-service`, port **8081** | on-demand syncs | http://localhost:8081/swagger-ui.html |
 
-3. List that customer's transactions from `query-api` (host port 8080):
+Keycloak (tokens) is on port 8180, `mock-sources` on 8082 and Grafana (traces and metrics) on 3000:
+see [Host ports](#host-ports).
 
-   ```sh
-   curl -i http://localhost:8080/transactions -H "Authorization: Bearer $TOKEN"
-   ```
+## Walkthrough
 
-   The answer is `200` with the customer's transactions, newest first. A transaction first shows
-   `"categorisationStatus":"PENDING"` with `"category":null` and `"group":null` (awaiting
-   categorisation); once `categoriser-service` has decided, it shows `"CATEGORISED"` with the
-   category and its group, each as a code and display name (`UNCATEGORISED` when no rule matched). Nobody asks
-   for them: `ingestion-service` polls the card source every 30 seconds, so within about a minute
-   of the start the list fills; until then `items` is empty. The token lasts 15 minutes; run step 2
-   again for a new one. `demo-salon` and `demo-courier` are the other demo users, each seeing only
-   their own transactions.
+Run the steps in order, in one shell, from the repository root; each reuses the variables of the
+earlier ones. Nobody needs to ask for data: the mock adds one record per customer and source every
+20 seconds and `ingestion-service` polls every source every 30 seconds, so numbers keep moving while
+you watch. A token lasts 15 minutes: if a call answers `401`, run step 1 again. The commands use
+the default host ports; if you changed one in `.env`, change it in the commands too.
 
-   To fetch one of them, pass its `id`; the answer has the same shape as an item of the list:
+### 1. Get a token from the local Keycloak
 
-   ```sh
-   ID=$(curl -s "http://localhost:8080/transactions?limit=1" -H "Authorization: Bearer $TOKEN" \
-     | sed -nE 's/.*"id":"([0-9a-f-]+)".*/\1/p')
-   [ -n "$ID" ] || echo "No transaction yet: wait for the first poll, or run step 2 again for a new token"
-   curl -i "http://localhost:8080/transactions/$ID" -H "Authorization: Bearer $TOKEN"
-   ```
+The realm holds three synthetic demo users, `demo-spaza`, `demo-salon` and `demo-courier`, each
+mapped to one demo customer by a `customer_id` claim. They are test fixtures with no real person
+behind them; their password is the throwaway `KEYCLOAK_DEMO_PASSWORD` of `.env`.
 
-   Another customer's id answers `404`, exactly as an id nobody has; an id that is not a UUID
-   answers `400`.
+```sh
+TOKEN=$(curl -sf http://localhost:8180/realms/txagg/protocol/openid-connect/token \
+  -d grant_type=password -d client_id=txagg-cli -d username=demo-spaza \
+  --data-urlencode "password=$(grep '^KEYCLOAK_DEMO_PASSWORD=' .env | cut -d= -f2-)" \
+  | sed -nE 's/.*"access_token":"([^"]+)".*/\1/p')
+[ -n "$TOKEN" ] || echo "No token: check KEYCLOAK_DEMO_PASSWORD in .env and that keycloak is healthy (docker compose ps)"
+```
 
-4. Read the category taxonomy, the same for every customer: each group with its code and name, and
-   its categories with code, name and `excludedFromSpend` (true only for `TRANSFERS`):
+### 2. List transactions from all four sources
 
-   ```sh
-   curl -i http://localhost:8080/categories -H "Authorization: Bearer $TOKEN"
-   ```
+```sh
+curl -s "http://localhost:8080/transactions?limit=200" -H "Authorization: Bearer $TOKEN" \
+  | grep -oE '"source":"[A-Z_]+"' | sort | uniq -c
+```
 
-`.env.example` holds throwaway, local-only values. Compose stops with a message naming the variable
-if a password is missing.
+Within about a minute of the start this counts the newest 200 transactions by source: `CARD`,
+`EFT`, `CASH_VOUCHER` and `POS`. Before the first poll the list is empty. To see one transaction in
+full:
+
+```sh
+curl -s -w '\n' "http://localhost:8080/transactions?limit=1" -H "Authorization: Bearer $TOKEN"
+```
+
+The list is newest first, paged by `nextCursor`. Each item has its source, a decimal-string
+`amount` with `currency` and `direction`, `transactedAt` at the Africa/Johannesburg offset, and a
+`categorisationStatus`: `PENDING` with `"category":null` and `"group":null` while it awaits
+categorisation, then `CATEGORISED` with the category and its group, each as a code and a display
+name (`UNCATEGORISED` when no rule matched). `demo-salon` and `demo-courier` see only their own
+transactions; another customer's transaction id answers `404`, exactly as an id nobody has.
+
+### 3. Read the taxonomy
+
+```sh
+curl -s -w '\n' http://localhost:8080/categories -H "Authorization: Bearer $TOKEN"
+```
+
+The same for every customer: each group with its code and name, and its categories with code, name
+and `excludedFromSpend` (true only for `TRANSFERS`).
+
+### 4. Read each aggregate
+
+For the year to date in the business zone (on 1 January, set `FROM` to a date of last year):
+
+```sh
+TO=$(TZ=Africa/Johannesburg date +%F); FROM=${TO%%-*}-01-01; echo "$FROM to $TO"
+curl -s -w '\n' "http://localhost:8080/aggregates/cash-flow?from=$FROM&to=$TO&granularity=month" \
+  -H "Authorization: Bearer $TOKEN"
+curl -s -w '\n' "http://localhost:8080/aggregates/spend/by-category?from=$FROM&to=$TO" \
+  -H "Authorization: Bearer $TOKEN"
+curl -s -w '\n' "http://localhost:8080/aggregates/spend/by-period?from=$FROM&to=$TO&granularity=month" \
+  -H "Authorization: Bearer $TOKEN"
+curl -s -w '\n' "http://localhost:8080/aggregates/spend/by-source?from=$FROM&to=$TO" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Cash flow is inflow, outflow and net per period, counting every transaction. Spend counts
+categorised debits except `TRANSFERS`; debits still awaiting categorisation are reported apart, as
+`awaitingCategorisation`. Every figure is per currency, never converted. See
+[Aggregates](#aggregates) for the rules.
+
+### 5. Override a category and see the aggregates change
+
+Pick a categorised debit, read its day's spend, override its category to `TRANSFERS` (money moved
+between the customer's own accounts, excluded from spend), and read the day's spend again:
+
+```sh
+ID=$(curl -s "http://localhost:8080/transactions?direction=DEBIT&status=CATEGORISED&groupCode=OPERATING&limit=1" \
+  -H "Authorization: Bearer $TOKEN" | sed -nE 's/.*"id":"([0-9a-f-]+)".*/\1/p')
+[ -n "$ID" ] || echo "No categorised OPERATING debit yet: wait for the next poll, or run step 1 again for a new token"
+DAY=$(curl -s "http://localhost:8080/transactions/$ID" -H "Authorization: Bearer $TOKEN" \
+  | sed -nE 's/.*"transactedAt":"([0-9]{4}-[0-9]{2}-[0-9]{2}).*/\1/p'); echo "$ID on $DAY"
+curl -s "http://localhost:8080/aggregates/spend/by-category?from=$DAY&to=$DAY" \
+  -H "Authorization: Bearer $TOKEN" | grep -oE '"totalSpend":"[^"]+"'
+curl -s -w '\n' -X PUT "http://localhost:8080/transactions/$ID/category" -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"categoryCode":"TRANSFERS"}'
+curl -s "http://localhost:8080/aggregates/spend/by-category?from=$DAY&to=$DAY" \
+  -H "Authorization: Bearer $TOKEN" | grep -oE '"totalSpend":"[^"]+"'
+```
+
+The `PUT` answers the transaction, now `"categorisationStatus":"OVERRIDDEN"` in `TRANSFERS`, and the
+day's `totalSpend` drops by its amount. When the day is today, a debit of that day that the
+generator adds or the categoriser decides between the two reads can move it too. No later categorisation changes an override. See
+[Overriding a category](#overriding-a-category).
+
+### 6. Request a sync and follow it
+
+`ingestion-service` takes the same token:
+
+```sh
+LOCATION=$(curl -s -o /dev/null -D - -X POST http://localhost:8081/syncs -H "Authorization: Bearer $TOKEN" \
+  | sed -nE 's/^[Ll]ocation: *([^[:space:]]+).*/\1/p'); echo "$LOCATION"
+[ -n "$LOCATION" ] || echo "No sync accepted: within 60 s of the last sync it is 429; wait and request again"
+curl -s -w '\n' "http://localhost:8081$LOCATION" -H "Authorization: Bearer $TOKEN"
+```
+
+`POST /syncs` answers `202` at once, before any source is fetched, with `Location: /syncs/{id}`.
+Repeat the `GET` until the status is no longer `IN_PROGRESS` (a few seconds): `COMPLETE`, with
+every source `DONE`. A second request while one runs returns the same sync; one within 60 seconds of
+the last completed sync gets `429` with `Retry-After`. See [Sync on demand](#sync-on-demand).
+
+### 7. Fail one source and see the others keep flowing
+
+Fail every call to the POS source at the mock, wait for two polls, and print the time of each
+source's newest transaction:
+
+```sh
+curl -s -w '\n' -X PUT http://localhost:8082/admin/sources/POS/faults \
+  -H 'Content-Type: application/json' -d '{"errorRate":1}'
+sleep 60
+for source in CARD EFT CASH_VOUCHER POS; do
+  printf '%s ' "$source"
+  curl -s -w '\n' "http://localhost:8080/transactions?source=$source&limit=1" -H "Authorization: Bearer $TOKEN" \
+    | sed -nE 's/.*"transactedAt":"([^"]+)".*/\1/p'
+done
+```
+
+`CARD`, `EFT` and `CASH_VOUCHER` show a time from the last half minute; `POS` stays at the newest
+record stored before it was failed. Heal it, and with no other step its circuit breaker closes and the POS records
+that piled up arrive, each once:
+
+```sh
+curl -s -w '\n' -X DELETE http://localhost:8082/admin/sources/POS/faults
+sleep 90
+for source in CARD EFT CASH_VOUCHER POS; do
+  printf '%s ' "$source"
+  curl -s -w '\n' "http://localhost:8080/transactions?source=$source&limit=1" -H "Authorization: Bearer $TOKEN" \
+    | sed -nE 's/.*"transactedAt":"([^"]+)".*/\1/p'
+done
+```
+
+The per-source outcome counters and breaker states are in Grafana: see
+[What to observe](#what-to-observe).
+
+### 8. Stop the categoriser and see new transactions appear awaiting categorisation
+
+```sh
+docker compose stop categoriser-service
+# Add two EFT payments at the mock for demo-spaza (its customer id in the demo fixture).
+curl -s -w '\n' -X POST http://localhost:8082/admin/emit -H 'Content-Type: application/json' \
+  -d '{"source":"EFT","customerId":"2540e6ad-271b-41a3-8772-171d45777b1f","count":2}'
+sleep 40
+curl -s "http://localhost:8080/transactions?limit=5" -H "Authorization: Bearer $TOKEN" \
+  | grep -oE '"categorisationStatus":"[A-Z]+","category":(null|\{"code":"[A-Z_]+")'
+```
+
+Within one poll the new transactions are listed, newest first, as
+`"categorisationStatus":"PENDING","category":null`: stored and visible, awaiting categorisation,
+never shown as `UNCATEGORISED`. Start the categoriser again and, with no other step, it catches up:
+
+```sh
+docker compose start categoriser-service
+sleep 60
+curl -s "http://localhost:8080/transactions?limit=5" -H "Authorization: Bearer $TOKEN" \
+  | grep -oE '"categorisationStatus":"[A-Z]+","category":(null|\{"code":"[A-Z_]+")'
+```
+
+Each now shows `"categorisationStatus":"CATEGORISED","category":{"code":"…"`. The generator adds
+records meanwhile, so the newest five may include some of those; all show `PENDING` while the
+categoriser is stopped.
 
 ### Stop, restart and reset
 
@@ -88,13 +247,197 @@ if a password is missing.
   `docker compose down -v` before the next `up`.
 - Coming from a checkout older than these volumes (Story 1.8): run `docker compose down -v` once,
   then add `REGISTRY_DB_PASSWORD` to `.env` (see `.env.example`), or copy `.env.example` again.
-- Known issue: `mock-sources` keeps its data in memory. After it restarts, its card, EFT,
-  cash-voucher and POS records are generated again from the seed and the ingestion cursors are
-  ahead of them, so new mock records are stored only once the mock has generated past the old
-  count; until then the EFT source answers `400` (`EFT-400`) to the stored token, the cash-voucher
-  source answers an empty list to the stored `sinceSeq`, and the POS source answers `400`
-  (`invalid_request`) to a stored `startingAfter` whose sale it no longer holds, so that customer's
-  POS unit fails each round and its cursor stays put. `docker compose down -v` avoids it.
+- `mock-sources` keeps its data in memory; restart it only together with `docker compose down -v`
+  (see [Known limitations](#known-limitations)).
+
+## Build and test
+
+Needs JDK 25 (Temurin) and Docker, with `.env` copied as in [Start](#start). The order is the
+architecture's build order, the one CI runs: package and unit tests, then images, then integration,
+contract and API tests, then end to end.
+
+```sh
+./mvnw -B package                                    # package and unit tests
+docker compose build                                 # images
+./mvnw -B verify -DskipUnitTests=true                # integration, contract and API tests (Testcontainers)
+docker compose down -v                               # deletes all data: the e2e suite needs empty volumes
+docker compose -f compose.yaml -f compose.e2e.yaml up --detach --wait
+./mvnw -B -Pe2e -pl e2e-tests -am verify -DskipUnitTests=true   # end to end, against the running stack
+docker compose down -v
+```
+
+On a recent laptop with the Maven and Docker caches warm the whole block takes about 9 minutes:
+under a minute to package, about 6.5 minutes of integration, contract and API tests, half a minute to
+start the stack and under a minute of end-to-end tests. The first run downloads the Maven
+dependencies and builds the images, and takes longer; CI's job takes about 22 minutes.
+
+The images must be built before the integration step: integration and contract tests run on the
+compose images, and the adapters' contract tests (`CardSourceContractIT`, `EftSourceContractIT`,
+`CashVoucherSourceContractIT`, `PosSourceContractIT`) run against the packaged
+`txagg/mock-sources:local` image, never a stub. Without it they fail with "run
+`docker compose build mock-sources` first". API tests (`*ApiIT`) call each service over HTTP with
+signed test tokens and no Keycloak.
+
+The end-to-end suite runs only under `-Pe2e`, against a stack that is already running; it never
+starts the stack. `compose.e2e.yaml` switches the mock's background generator off, so each
+customer's records change only through the suite's own emits, and shortens the ingestion poll
+(5 s), the circuit breakers' open wait (10 s) and the metrics export step (5 s); it also turns the
+sync cooldown off. The classes run one after another, never in parallel, since some fail POS or stop
+the categoriser for every customer:
+
+- `WalkthroughIT` performs the [walkthrough](#walkthrough)'s eight steps in the same order, for
+  `demo-spaza`: a token from Keycloak on its host port; every card, EFT, cash-voucher and POS record
+  the mock holds reaching `GET /transactions` (read live from the mock, for all three demo users)
+  with no ingestion request; the taxonomy; the four aggregates for the year to date; an override to
+  `TRANSFERS` that lowers the day's `totalSpend` by exactly the amount; a sync that ends `COMPLETE`;
+  POS failed while new records of the other three sources are listed, then healed and caught up;
+  the categoriser stopped while new records are listed `PENDING`, then started and each record
+  `CATEGORISED` exactly once. Where the README waits for the generator, the test emits the records.
+- `SourceIsolationE2EIT` fails POS and also checks the per-source counters and breaker states
+  through Grafana, and that POS's records appear exactly once after healing.
+- `SyncE2EIT` checks one token for both services, identical problem bodies for refused requests,
+  and a `COMPLETE` and a `PARTIAL` sync whose records are listed.
+- `AggregatesMatchTransactionsIT` checks each demo customer's aggregates against the sums of the
+  listed transactions; `DemoCategoriesIT` that the demo data spans several categories and groups and
+  shows the `UNCATEGORISED` fallback; `DemoCustomersIT` that the fixture in `contracts`, the realm
+  users' `customer_id`, `ingestion.customer_registry` and the mock hold the same customer ids;
+  `SmokeIT` the health probes.
+
+## Documentation
+
+- [Brief](docs/brief.md): the assignment as received.
+- C4 diagrams: [system context](docs/c4/context.md) and [containers](docs/c4/container.md).
+- [Architecture decision records](docs/adr/README.md), one per decision with its rejected
+  alternatives.
+- OpenAPI descriptions, generated by springdoc and checked by a test against the running code:
+  [query-api](docs/openapi/query-api.json) and [ingestion-service](docs/openapi/ingestion-service.json).
+- [Problem types](docs/problem-types.md): every `type` of an error body.
+- [Data protection](docs/data-protection.md): synthetic data, POPIA, minimisation, retention,
+  encryption and access.
+- [Production](docs/production.md): the AWS target (described, not deployed) and the next steps.
+
+## Known limitations
+
+### Trimmed under the schedule
+
+Two stories were not built in time. They are left out of the walkthrough and of `WalkthroughIT`.
+
+- **Text search** (Story 5.3): `GET /transactions` has no `q` parameter. The chosen technique, a
+  customer-scoped `ILIKE` substring match with a trigram index as the production path, is recorded
+  in [ADR 0017](docs/adr/0017-search-is-an-ilike-substring-match-scoped-to-the-customer.md) as
+  accepted but not built. Filters, pagination and fetch by id are built.
+- **One trace per transaction** (Story 7.1): every service exports its spans and metrics over OTLP
+  to Grafana, and the outbox relay copies the `traceparent` stored with each outbox row into the
+  Kafka record header, but no test shows that one transaction's spans, from source fetch to both
+  `query-api` projections, form a single trace. No test scans the exported spans and the container
+  logs for personal data either; log and span fields are kept to ids, sources and category codes by
+  code review only. The README therefore has no observability walkthrough beyond
+  [What to observe](#what-to-observe).
+
+Out of scope by design, and described in [docs/production.md](docs/production.md): removing an
+override and keeping its history, per-customer merchant rules, a fraud or rules engine, more than
+one `ingestion-service` instance, re-categorisation after a rule-set change, dead-letter redrive,
+retention jobs, erasure and export endpoints, field-level encryption, a cloud deployment and
+Terraform.
+
+### Against the capabilities of the specification
+
+| Capability | Result | Shown by |
+| --- | --- | --- |
+| CAP-1 four mock sources | Met. One shortfall against the success signal: "stops one mock" is done by failing a source through the mock's fault endpoint, because one `mock-sources` application serves all four ([ADR 0004](docs/adr/0004-one-mock-application-for-the-four-sources.md)). | Walkthrough step 7; `*ContractTest`, `*SourceContractIT`, `FaultInjectionTest` |
+| CAP-2 isolated ingestion | Met | Step 7; `SourceIsolationE2EIT`, `SourceIsolationIT` |
+| CAP-3 normalise, dedupe, idempotent | Met | `IngestionStoreIT`, `ScheduledIngestionIT`, `WalkthroughIT` step 2 (exact counts) |
+| CAP-4 polling and on-demand sync | Met. The end-to-end sync tests cannot tell whether the sync or the 5-second poll fetched a record; `SyncApiIT` proves it with the poll switched off. | Steps 2 and 6; `SyncE2EIT`, `SyncApiIT`, `SyncAdmissionIT` |
+| CAP-5 store and publish cannot drift | Met | `OutboxRelayIT` (paused broker, stop between store and publish), `OutboxStoreIT` |
+| CAP-6 categorisation | Met | Steps 2 and 8; `CategorisationChainTest` (a strategy added in a test), `CategorisedEventIT`, `DemoCategoriesIT` |
+| CAP-7 customer override | Met for later and redelivered categorisations under any rule-set version. Re-categorisation after a rule-set change has no trigger in this build, so it cannot revert an override either. | Step 5; `CategoryOverrideApiIT`, `HandComputedAggregatesApiIT` |
+| CAP-8 retrieval | **Shortfall: no text search** (above). Filters, stable keyset pagination, fetch by id and the taxonomy are met. | Steps 2 and 3; `TransactionsApiIT`, `TransactionFiltersApiIT`, `TransactionByIdApiIT`, `CategoriesApiIT` |
+| CAP-9 aggregates | Met | Steps 4 and 5; `HandComputedAggregatesApiIT`, `AggregatesMatchTransactionsIT` |
+| CAP-10 authentication and tenancy | Met | Step 1; `TransactionsApiIT`, `CategoryOverrideApiIT`, `SyncApiIT`, `SyncE2EIT` |
+| CAP-11 observability | **Shortfall: no proven single trace and no automated personal-data scan** (above). Health endpoints, per-source ingestion metrics and JSON logs are met. | `SmokeIT`, `SourceIsolationE2EIT`, [What to observe](#what-to-observe) |
+| CAP-12 one-command start-up | Met | This README, `WalkthroughIT`, CI |
+
+### Known issues
+
+Recorded during the build and not fixed. The `mock-sources` items affect only the stand-in for the
+sources; the others are listed with the condition that triggers them.
+
+After a `mock-sources` restart (avoided by `docker compose down -v`):
+
+- The mock regenerates its records from the seed and the stored cursors are ahead of them. The card
+  source then skips new records until it has generated past the old count; the EFT source answers
+  `400` (`EFT-400`) to the stored token; the cash-voucher source answers an empty list to the
+  stored `sinceSeq`; the POS source answers `400` to a `startingAfter` it no longer holds, so that
+  customer's POS unit fails every round.
+- Cash-voucher and EFT ids come from one sequence per source, so a regenerated id can equal one
+  stored for another customer before the restart, and that new record is dropped as a duplicate.
+
+Assumptions of a single `ingestion-service` and `query-api` instance and stop-then-start deploys:
+
+- Start-up recovery fails every `IN_PROGRESS` sync, a second instance's included.
+- The sync cooldown compares times from the request's clock and the completing instance's clock.
+- Migration V5 of `ingestion-service` (one sync in flight) and V5 of `query-api` (daily rollups)
+  assume no older instance writes while or after they run.
+- `categoriser-service` reads its rule set once at start-up; a rule change needs a restart.
+
+Work that can be held with no metric or alert, visible only in the logs:
+
+- A `query-api` partition whose record keeps failing is retried without limit (by design, AD-6),
+  and readiness stays `UP`. This includes a categorised event naming a category code that
+  `query-api`'s taxonomy copy lacks, and a transaction whose daily rollup disagrees with the read
+  model.
+- When sending a poison record to its dead-letter topic fails (registry down, or a topic with more
+  partitions than its dead-letter topic), `categoriser-service` and `query-api` retry the recovery
+  on every poll with no back-off.
+- There is no metric for dead-lettered records, retries or the outbox backlog (pending rows and the
+  age of the oldest).
+- The schema registry client has no connect or read timeout, so a registry that accepts
+  connections and never answers holds the consumer.
+- A sync source whose end cannot be written (database outage) stays `IN_PROGRESS` until the service
+  restarts.
+
+Memory: the JVM services run within a few MiB of their 384 MiB container limit (measured in the
+README rehearsal: 363 MiB `ingestion-service`, 372 MiB `query-api`, 344 MiB `categoriser-service`),
+with no OOM kill seen, and none sets `-XX:+ExitOnOutOfMemoryError`.
+
+Growth: published `outbox` rows and the `sync_job` and `sync_source_status` rows are never
+deleted.
+
+API details:
+
+- A database failure inside a sync is reported as `SOURCE_UNAVAILABLE`.
+- A path with an encoded slash (`%2F`) gets Tomcat's own HTML `400`, not a problem body.
+- A `nextCursor` issued before the filters were added (two parts) is refused with `400 cursor`.
+- A currency with only credits or transfers in the range has a cash-flow block but none on the
+  spend endpoints.
+- After an override, the row's `ruleset_version` depends on whether the override or a racing
+  categorisation came first; the API does not show it.
+- Sync log lines that carry `syncId` are dropped by the JSON log encoder, which refuses the key
+  given twice (in the MDC and as a key-value pair).
+
+Not verified, or verified only in part:
+
+- A non-default `TXAGG_BUSINESS_ZONE` reaching the stored business date.
+- A local source time in a daylight-saving gap or overlap is resolved silently; unreachable today,
+  since the only source with local times uses Africa/Johannesburg, which has no daylight saving.
+- The cash-voucher description's `multipleOf: 0.01` on a JSON number against a float-based
+  validator, for every amount.
+- The filtered list's catch-all predicates under a generic query plan on a large customer (speed
+  only; results are correct).
+- `overridden_at` set exactly when the status is `OVERRIDDEN` is enforced by the code, not by a
+  database constraint.
+- The `ingestion-service` properties tests bind a copy of the defaults rather than the packaged
+  `application.yaml`.
+- An expired token is compared across the two services only by each service's own test.
+- The end-to-end aggregates check reconciles range totals per currency, not each period.
+- Nothing checks that `docs/c4` and `docs/adr` still match the code; `docs/openapi` and
+  `docs/problem-types.md` are checked.
+- `TransactionByIdApiIT` and `TransactionsApiIT` each write the read-model columns by hand.
+- `OutboxRelayIT.unreachableBrokerWithNoMetadataFailsTheBatchWithinTheSendTimeout` has hung a CI
+  run once; a rerun passes.
+- The README's shell commands were rehearsed by hand on a fresh clone; `WalkthroughIT` performs the
+  same steps in Java, so a change that breaks only a README `sed` or `grep` would not fail CI.
+- The build and test commands need JDK 25 on the host; there is no Docker-only way to run the tests.
 
 ## Categorisation
 
@@ -114,33 +457,14 @@ transaction: the categoriser has not seen it yet, and it gets a category as soon
 real category (group `UNCATEGORISED`) that a later rules change or an override can replace. A
 transaction is never shown as `UNCATEGORISED` while it waits.
 
-A categoriser outage delays categories, never transactions. To see it, with the stack started as
-in [Run it](#run-it) and `TOKEN` from its step 2 (run step 2 again if 15 minutes have passed):
+A categoriser outage delays categories, never transactions: see
+[walkthrough step 8](#8-stop-the-categoriser-and-see-new-transactions-appear-awaiting-categorisation).
 
-```sh
-# Stop the categoriser, then add two EFT payments for demo-spaza at the mock.
-docker compose stop categoriser-service
-curl -s -w '\n' -X POST http://localhost:8082/admin/emit -H 'Content-Type: application/json' \
-  -d '{"source":"EFT","customerId":"2540e6ad-271b-41a3-8772-171d45777b1f","count":2}'
-# Within one poll (30 s) they are listed, newest first, awaiting categorisation:
-# "categorisationStatus":"PENDING","category":null
-sleep 40
-curl -s "http://localhost:8080/transactions?limit=5" -H "Authorization: Bearer $TOKEN" \
-  | grep -oE '"categorisationStatus":"[A-Z]+","category":(null|\{"code":"[A-Z_]+")'
-# Start it again: with no other step it catches up and each one becomes
-# "categorisationStatus":"CATEGORISED","category":{"code":"…"
-docker compose start categoriser-service
-sleep 60
-curl -s "http://localhost:8080/transactions?limit=5" -H "Authorization: Bearer $TOKEN" \
-  | grep -oE '"categorisationStatus":"[A-Z]+","category":(null|\{"code":"[A-Z_]+")'
-```
-
-The background generator adds records meanwhile, so the newest five may include some of those; all
-show `PENDING` while the categoriser is stopped. The demo data of all four sources falls into
-several categories across more than one group, and each demo customer has at least one
-`UNCATEGORISED` card transaction (an MCC with no mapping), so the fallback is visible. The rules are
-global and live in `categoriser-service`'s schema; every result carries the `rulesetVersion` it was
-decided under, and a migration that changes the rules raises it.
+The demo data of all four sources falls into several categories across more than one group, and
+each demo customer has at least one `UNCATEGORISED` card transaction (an MCC with no mapping), so
+the fallback is visible. The rules are global and live in `categoriser-service`'s schema; every
+result carries the `rulesetVersion` it was decided under, and a migration that changes the rules
+raises it.
 
 ## Filtering transactions
 
@@ -150,11 +474,11 @@ the order and pagination stay the same. `from` and `to` are inclusive business d
 which is the magnitude whatever the direction; `categoryCode` and `groupCode` are codes of
 `GET /categories`; `source` (`CARD`, `EFT`, `CASH_VOUCHER`, `POS`), `direction` (`CREDIT`, `DEBIT`)
 and `status` (`PENDING`, `CATEGORISED`, `OVERRIDDEN`) are upper case. A pending transaction has no
-category, so it never matches `categoryCode` or `groupCode`. With `TOKEN` from step 2 of
-[Run it](#run-it):
+category, so it never matches `categoryCode` or `groupCode`. With `TOKEN`, `FROM` and `TO` from
+steps 1 and 4 of the [walkthrough](#walkthrough):
 
 ```sh
-curl -s "http://localhost:8080/transactions?direction=DEBIT&groupCode=OPERATING&minAmount=100&from=2026-11-01&to=2026-11-30" \
+curl -s "http://localhost:8080/transactions?direction=DEBIT&groupCode=OPERATING&minAmount=100&from=$FROM&to=$TO" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -168,8 +492,8 @@ A customer can set the category of one of their transactions with
 `PUT /transactions/{id}/category` and a body `{"categoryCode": "<code>"}`, any code of
 `GET /categories`, `TRANSFERS` and `UNCATEGORISED` included, whatever the transaction's status
 (a `PENDING` one too). The answer is `200` with the transaction as `GET /transactions/{id}` shows
-it, now `"categorisationStatus":"OVERRIDDEN"`. With `TOKEN` and `ID` from steps 2 and 3 of
-[Run it](#run-it):
+it, now `"categorisationStatus":"OVERRIDDEN"`. With `TOKEN` and `ID` from steps 1 and 5 of
+the [walkthrough](#walkthrough) (overriding again replaces the earlier choice):
 
 ```sh
 curl -s -X PUT "http://localhost:8080/transactions/$ID/category" \
@@ -211,10 +535,11 @@ outflow, negative when more went out). Every transaction counts, whatever its st
 including those awaiting categorisation and transfers. `granularity` is `day`, `week` (ISO week,
 Monday to Sunday) or `month` (calendar month); every period of the range is listed, those without
 transactions at zero, and a first or last period cut by the range carries its actual start and end.
-With `TOKEN` from step 2 of [Run it](#run-it):
+With `TOKEN`, `FROM` and `TO` from steps 1 and 4 of the [walkthrough](#walkthrough); the comments
+show the shape of an answer for November 2026:
 
 ```sh
-curl -s "http://localhost:8080/aggregates/cash-flow?from=2026-11-01&to=2026-11-30&granularity=week" \
+curl -s "http://localhost:8080/aggregates/cash-flow?from=$FROM&to=$TO&granularity=week" \
   -H "Authorization: Bearer $TOKEN"
 # {"from":"2026-11-01","to":"2026-11-30","granularity":"week","currencies":[{"currency":"ZAR",
 #  "inflow":"…","outflow":"…","net":"…","periods":[{"start":"2026-11-01","end":"2026-11-01",…},
@@ -232,7 +557,7 @@ and its categories (only those with spend), so a group total is the sum of its c
 `totalSpend` the sum of the groups:
 
 ```sh
-curl -s "http://localhost:8080/aggregates/spend/by-category?from=2026-11-01&to=2026-11-30" \
+curl -s "http://localhost:8080/aggregates/spend/by-category?from=$FROM&to=$TO" \
   -H "Authorization: Bearer $TOKEN"
 # {"from":"2026-11-01","to":"2026-11-30","currencies":[{"currency":"ZAR","totalSpend":"…",
 #  "awaitingCategorisation":"…","groups":[{"code":"OPERATING","name":"Operating","total":"…",
@@ -247,11 +572,11 @@ credits or transfers) has no block on any spend endpoint. For the same range, ea
 `totalSpend` and `awaitingCategorisation` are the same on all three:
 
 ```sh
-curl -s "http://localhost:8080/aggregates/spend/by-period?from=2026-11-01&to=2026-11-30&granularity=month" \
+curl -s "http://localhost:8080/aggregates/spend/by-period?from=$FROM&to=$TO&granularity=month" \
   -H "Authorization: Bearer $TOKEN"
 # {"from":"2026-11-01","to":"2026-11-30","granularity":"month","currencies":[{"currency":"ZAR",
 #  "totalSpend":"…","awaitingCategorisation":"…","periods":[{"start":"2026-11-01","end":"2026-11-30",…}]}]}
-curl -s "http://localhost:8080/aggregates/spend/by-source?from=2026-11-01&to=2026-11-30" \
+curl -s "http://localhost:8080/aggregates/spend/by-source?from=$FROM&to=$TO" \
   -H "Authorization: Bearer $TOKEN"
 # {"from":"2026-11-01","to":"2026-11-30","currencies":[{"currency":"ZAR","totalSpend":"…",
 #  "awaitingCategorisation":"…","sources":[{"source":"CARD","spend":"…","awaitingCategorisation":"…"},…]}]}
@@ -270,17 +595,8 @@ the end-to-end `AggregatesMatchTransactionsIT` checks the same identities agains
 ## Sync on demand
 
 `ingestion-service` (host port **8081**) fetches a customer's sources now, instead of at the next
-scheduled poll. It takes the same Keycloak token as `query-api`, so with the stack started as in
-[Run it](#run-it) and `TOKEN` from its step 2:
-
-```sh
-# Request a sync: 202 at once, before any source is fetched, with Location: /syncs/{id}.
-LOCATION=$(curl -s -o /dev/null -D - -X POST http://localhost:8081/syncs -H "Authorization: Bearer $TOKEN" \
-  | sed -nE 's/^[Ll]ocation: *([^[:space:]]+).*/\1/p')
-echo "$LOCATION"
-# Follow it: repeat this call until the status is no longer IN_PROGRESS (a few seconds).
-curl -s "http://localhost:8081$LOCATION" -H "Authorization: Bearer $TOKEN"
-```
+scheduled poll, through the same ingestion path. It takes the same Keycloak token as `query-api`;
+[walkthrough step 6](#6-request-a-sync-and-follow-it) gives both calls.
 
 The sync covers only the token's customer; a token whose customer is not registered gets `403`, and
 another customer's sync or an unknown id is `404`. The answer has the overall `status`,
@@ -481,48 +797,6 @@ no instance is shared between sources:
   source against concurrent callers, such as the on-demand sync of Epic 6; the single poll thread
   of a source never fills it.
 
-## Build and test
-
-For development, with JDK 25 (Temurin) and Docker. The order is the one CI uses.
-
-```sh
-./mvnw -B package                           # package and unit tests
-docker compose build                        # images
-./mvnw -B verify -DskipUnitTests=true       # integration and contract tests (Testcontainers)
-docker compose -f compose.yaml -f compose.e2e.yaml up --detach --wait   # start the stack
-./mvnw -B -Pe2e -pl e2e-tests -am verify    # end-to-end tests against the running stack
-```
-
-The end-to-end suite runs only under `-Pe2e`, against a stack that is already running; it never
-starts the stack, and only the categoriser outage test stops a container (`categoriser-service`,
-started again when the test ends). `compose.e2e.yaml` switches the mock's background generator off, so
-each customer's card, EFT, cash-voucher and POS totals change only through the suite's own emits,
-which the walkthrough test reads live from the mock when it checks that the API reaches exactly their
-sum. The e2e classes must run one after another, not in parallel: the isolation test fails POS for
-every customer, and the outage test stops the categoriser, while they run. `compose.e2e.yaml` also shortens the ingestion poll interval (5 s), the circuit breakers'
-open wait (10 s) and the metrics export step (5 s). The isolation test fails POS through the mock's
-fault endpoint, emits new records for all four sources, checks that the other three are listed and
-counted as `success` while POS's `failure`/`rejected` count rises, then heals POS and checks that
-its accumulated records appear exactly once with no other step; it reads the counters through
-Grafana as above and always heals POS when it ends.
-The outage test stops `categoriser-service`, emits new records for all four sources, checks that
-they are listed `PENDING` with no category, then starts it and checks that each becomes
-`CATEGORISED` exactly once; another test checks that each demo customer's categorised transactions
-span several categories and groups, every source with one not `UNCATEGORISED`, and at least one
-`UNCATEGORISED`.
-It follows the walkthrough above (a token from Keycloak on its host port, then `GET /transactions`),
-waits up to two minutes for every card, EFT, cash-voucher and POS record to arrive with no ingestion
-request made, and checks
-that the fixture in `contracts`, the realm users' `customer_id`, `ingestion.customer_registry` and
-the mock's `GET /admin/customers` hold exactly the same customer ids. Start from an empty volume
-(`docker compose down -v` first) so the mock's totals and the stored rows match.
-
-The images must be built before the integration step: integration and contract tests run on the
-compose images, and the adapters' contract tests (`CardSourceContractIT`, `EftSourceContractIT`,
-`CashVoucherSourceContractIT`, `PosSourceContractIT`) run
-against the packaged `txagg/mock-sources:local` image, never a stub. Without it the test fails with
-"run `docker compose build mock-sources` first".
-
 ## Sonar check before a PR
 
 SonarCloud's PR quality gate fails on any bug or vulnerability in new code. To catch those before
@@ -536,8 +810,3 @@ scripts/sonar-check.sh                      # or run it by hand
 It fails when files changed against `origin/main` carry any open issue: bug, vulnerability or code
 smell. Security hotspots are listed but do not fail it. The SonarQube container (`txagg-sonar`, port
 9009) is kept for the next run. `SKIP_SONAR=1 git push` skips the hook once.
-
-The design is described in `docs/`: the [brief](docs/brief.md), [C4 diagrams](docs/c4/context.md),
-[architecture decision records](docs/adr/README.md), the [AWS target and next steps](docs/production.md)
-and [data protection](docs/data-protection.md). The API descriptions are in [docs/openapi](docs/openapi)
-and the problem types in [docs/problem-types.md](docs/problem-types.md).

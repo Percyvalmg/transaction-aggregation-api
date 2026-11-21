@@ -29,7 +29,7 @@ class DemoCategoriesIT {
     void aDemoCustomersCategorisedTransactionsFallIntoSeveralCategoriesAndShowTheFallback(String username) {
         String token = Keycloak.userToken(username);
         Await.until(username + "'s categorised transactions span several categories and groups", DEADLINE, () -> {
-            assertSpread(username, categorised(WalkthroughIT.allTransactions(token)));
+            assertSpread(username, categorised(QueryApi.allTransactions(token)));
             return true;
         });
     }

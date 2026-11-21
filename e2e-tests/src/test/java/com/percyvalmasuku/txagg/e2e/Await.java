@@ -14,6 +14,11 @@ final class Await {
 
     private Await() {}
 
+    /** The pause between two probes of the running stack. */
+    static void pause() {
+        LockSupport.parkNanos(PAUSE.toNanos());
+    }
+
     /**
      * Polls {@code condition} until it holds or {@code timeout} passes, then asserts it. A probe that
      * fails on its own, such as a passing error of the metrics backend or of a service that is

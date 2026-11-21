@@ -130,7 +130,13 @@ final class Stack {
     }
 
     static HttpResponse<String> putJson(String url, String json) {
-        return send(jsonRequest(url).PUT(HttpRequest.BodyPublishers.ofString(json)).build());
+        return putJson(url, json, Map.of());
+    }
+
+    static HttpResponse<String> putJson(String url, String json, Map<String, String> headers) {
+        HttpRequest.Builder request = jsonRequest(url).PUT(HttpRequest.BodyPublishers.ofString(json));
+        headers.forEach(request::header);
+        return send(request.build());
     }
 
     static HttpResponse<String> delete(String url) {

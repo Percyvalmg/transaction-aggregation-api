@@ -10,9 +10,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
-import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.MethodOrderer;
@@ -59,8 +57,7 @@ class SyncE2EIT {
     /** Also after a failed test, so no later sync or class meets POS failed or its breaker open. */
     @AfterEach
     void healPosAndAwaitItsBreakerClosed() {
-        HttpResponse<String> response = Stack.delete(faults());
-        assertThat(response.statusCode()).as("DELETE %s faults", FAILED).isEqualTo(200);
+        MockSources.heal(FAILED);
         Await.until("POS breaker is reported closed", DEADLINE, () -> Prometheus.breakerState("pos", "closed") == 1);
     }
 
@@ -74,7 +71,7 @@ class SyncE2EIT {
 
         assertThat(list.statusCode()).as("GET /transactions with the token").isEqualTo(200);
         assertThat(sync.statusCode()).as("POST /syncs with the same token: %s", sync.body()).isEqualTo(202);
-        awaitEnd(location(sync));
+        Syncs.awaitEnd(token, Syncs.location(sync));
     }
 
     @Test
@@ -125,7 +122,7 @@ class SyncE2EIT {
     void aSyncOfEverySourceIsCompleteAndItsNewRecordsAreListed() {
         Instant transactedAt = emitForEverySource(Duration.ofDays(2));
 
-        JsonNode sync = awaitEnd(location(requestSync()));
+        JsonNode sync = Syncs.awaitEnd(token, Syncs.location(requestSync()));
 
         assertThat(sync.path("status").asString()).as("sync %s", sync).isEqualTo("COMPLETE");
         assertThat(sync.path("sources")).hasSize(MockSources.SOURCES.size()).allSatisfy(source ->
@@ -136,11 +133,10 @@ class SyncE2EIT {
     @Test
     @Order(7)
     void aSyncWithOneSourceFailedIsPartialAndTheOtherSourcesRecordsAreListed() {
-        HttpResponse<String> failed = Stack.putJson(faults(), "{\"errorRate\":1}");
-        assertThat(failed.statusCode()).as("PUT %s faults", FAILED).isEqualTo(200);
+        MockSources.fail(FAILED);
         Instant transactedAt = emitForEverySource(Duration.ofDays(3));
 
-        JsonNode sync = awaitEnd(location(requestSync()));
+        JsonNode sync = Syncs.awaitEnd(token, Syncs.location(requestSync()));
 
         assertThat(sync.path("status").asString()).as("sync %s", sync).isEqualTo("PARTIAL");
         List<String> healthy = new ArrayList<>();
@@ -203,31 +199,12 @@ class SyncE2EIT {
     /** Emits new records of every source for the customer, at a past time no other run used. */
     private Instant emitForEverySource(Duration ago) {
         Instant transactedAt = Instant.now().minus(ago).truncatedTo(ChronoUnit.SECONDS);
-        for (String source : MockSources.SOURCES) {
-            MockSources.emit(source, customerId, EMITTED, transactedAt);
-        }
+        MockSources.emitForEverySource(customerId, EMITTED, transactedAt);
         return transactedAt;
     }
 
     private HttpResponse<String> requestSync() {
-        return Stack.post(Stack.ingestionService() + "/syncs", Stack.bearer(token));
-    }
-
-    private static String location(HttpResponse<String> response) {
-        assertThat(response.statusCode()).as("POST /syncs: %s", response.body()).isEqualTo(202);
-        return response.headers().firstValue("Location").orElseThrow();
-    }
-
-    /** Polls {@code GET /syncs/{id}} until the sync is no longer in progress. */
-    private JsonNode awaitEnd(String location) {
-        Supplier<JsonNode> read = () -> {
-            HttpResponse<String> response = Stack.get(Stack.ingestionService() + location, Stack.bearer(token));
-            assertThat(response.statusCode()).as("GET %s: %s", location, response.body()).isEqualTo(200);
-            return Stack.json(response);
-        };
-        Await.until("sync " + location + " ends", DEADLINE,
-                () -> Set.of("COMPLETE", "PARTIAL", "FAILED").contains(read.get().path("status").asString()));
-        return read.get();
+        return Syncs.request(token);
     }
 
     private void awaitListed(List<String> sources, Instant transactedAt) {
@@ -236,10 +213,6 @@ class SyncE2EIT {
     }
 
     private long listed(String source, Instant transactedAt) {
-        return MockSources.emitted(WalkthroughIT.allTransactions(token), source, transactedAt).size();
-    }
-
-    private static String faults() {
-        return Stack.mockSources() + "/admin/sources/" + FAILED + "/faults";
+        return MockSources.emitted(QueryApi.allTransactions(token), source, transactedAt).size();
     }
 }
