@@ -1,8 +1,10 @@
 package com.percyvalmasuku.txagg.ingestion;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.fail;
 import static org.awaitility.Awaitility.await;
 
+import com.nimbusds.jwt.JWTClaimsSet;
 import com.percyvalmasuku.txagg.ingestion.application.IngestionStore;
 import com.percyvalmasuku.txagg.ingestion.domain.Source;
 import io.github.resilience4j.bulkhead.BulkheadRegistry;
@@ -12,19 +14,24 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -35,6 +42,7 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.kafka.KafkaContainer;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -50,6 +58,7 @@ class SyncApiIT {
     private static final Duration POS_RESPONSE_TIMEOUT = Duration.ofSeconds(1);
     private static final String PROBLEM_JSON = "application/problem+json";
     private static final List<String> SOURCES = List.of("CARD", "EFT", "CASH_VOUCHER", "POS");
+    private static final String COMMITTED_DESCRIPTION = "docs/openapi/ingestion-service.json";
 
     private static final IngestionDatabase DATABASE = IngestionDatabase.fresh();
     private static final TestTokens TOKENS = TestTokens.start();
@@ -295,6 +304,23 @@ class SyncApiIT {
         assertThat(post.headers().firstValue("WWW-Authenticate")).contains("Bearer");
     }
 
+    /** The same refusals as on {@code query-api}'s {@code TransactionsApiIT} (Story 6.3). */
+    static Stream<Named<UnaryOperator<JWTClaimsSet.Builder>>> refusedClaims() {
+        Instant now = Instant.now();
+        return Stream.of(
+                Named.of("expired", claims -> claims.issueTime(Date.from(now.minus(Duration.ofHours(2))))
+                        .expirationTime(Date.from(now.minus(Duration.ofHours(1))))),
+                Named.of("another audience", claims -> claims.audience("account")),
+                Named.of("another issuer", claims -> claims.issuer("https://elsewhere.example.invalid/realms/txagg")));
+    }
+
+    @ParameterizedTest
+    @MethodSource("refusedClaims")
+    void anExpiredTokenOrOneForAnotherAudienceOrIssuerIsUnauthenticated(UnaryOperator<JWTClaimsSet.Builder> change)
+            throws Exception {
+        assertProblem(post(TOKENS.forCustomer(customers.getFirst(), change)), 401, "unauthenticated");
+    }
+
     @Test
     void aTokenWithoutCustomerIdIsForbidden() throws Exception {
         assertProblem(post(TOKENS.withoutCustomer()), 403, "forbidden");
@@ -429,6 +455,48 @@ class SyncApiIT {
         }
     }
 
+    // --- The committed API description (Story 6.3) ---------------------------------------------
+
+    /**
+     * {@code docs/openapi/ingestion-service.json} is the description springdoc generates. On a
+     * difference the generated one is written to {@code target/openapi/ingestion-service.json}:
+     * review it and copy it over the committed file.
+     */
+    @Test
+    void theCommittedDescriptionIsTheGeneratedOne() throws Exception {
+        JsonNode generated = description();
+        Path committed = ComposeFile.path(COMMITTED_DESCRIPTION);
+        if (Files.exists(committed) && generated.equals(JsonMapper.shared().readTree(committed.toFile()))) {
+            return;
+        }
+        Path written = Path.of("target", "openapi", "ingestion-service.json").toAbsolutePath();
+        Files.createDirectories(written.getParent());
+        Files.writeString(written, JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build()
+                .writeValueAsString(generated) + "\n");
+        fail(COMMITTED_DESCRIPTION + " differs from the description springdoc generates, written to " + written
+                + ". Review it and copy it over " + COMMITTED_DESCRIPTION + ".");
+    }
+
+    @Test
+    void theDescriptionHasBothOperationsTheVersionHeaderAndEveryAnswerOfASync() throws Exception {
+        JsonNode description = description();
+        JsonNode request = description.at("/paths/~1syncs/post");
+        JsonNode follow = description.at("/paths/~1syncs~1{id}/get");
+
+        for (JsonNode operation : List.of(request, follow)) {
+            assertThat(operation.get("parameters").valueStream().map(parameter ->
+                            parameter.get("in").asString() + ":" + parameter.get("name").asString()))
+                    .contains("header:API-Version");
+            assertThat(operation.at("/responses/401/content/application~1problem+json").isMissingNode()).isFalse();
+        }
+        assertThat(request.get("responses").propertyNames()).contains("202", "403", "429");
+        assertThat(request.at("/responses/202/headers").has("Location")).isTrue();
+        assertThat(request.at("/responses/429/headers").has("Retry-After")).isTrue();
+        assertThat(follow.get("responses").propertyNames()).contains("200", "403", "404");
+        assertThat(description.at("/info/description").asString())
+                .contains("COMPLETE means ingested and published, not necessarily categorised");
+    }
+
     // --- Helpers -----------------------------------------------------------------------------
 
     /**
@@ -454,6 +522,13 @@ class SyncApiIT {
                             .build(),
                     HttpResponse.BodyHandlers.ofString());
         }
+    }
+
+    private static JsonNode description() throws Exception {
+        HttpResponse<String> response = HTTP.send(HttpRequest.newBuilder(uri("/v3/api-docs"))
+                .timeout(Duration.ofSeconds(15)).GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        return json(response);
     }
 
     private static long syncsOf(UUID customer) throws Exception {

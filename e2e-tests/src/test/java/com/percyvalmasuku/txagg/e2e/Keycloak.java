@@ -6,6 +6,7 @@ import java.net.URLEncoder;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import tools.jackson.databind.JsonNode;
@@ -43,10 +44,7 @@ final class Keycloak {
 
     /** Each realm user's {@code customer_id} attribute, by username; null for a user without one. */
     static Map<String, String> realmCustomerIds() {
-        String admin = passwordGrant("master", "admin-cli", "admin", Stack.required("KEYCLOAK_ADMIN_PASSWORD"));
-        HttpResponse<String> response = Stack.get(
-                Stack.keycloak() + "/admin/realms/" + REALM + "/users?briefRepresentation=false&max=1000",
-                Map.of("Authorization", "Bearer " + admin, "Accept", "application/json"));
+        HttpResponse<String> response = Stack.get(users() + "?briefRepresentation=false&max=1000", admin());
         if (response.statusCode() != 200) {
             fail("Keycloak admin API listed the users of realm %s with status %d", REALM, response.statusCode());
         }
@@ -58,6 +56,62 @@ final class Keycloak {
                     : null);
         }
         return ids;
+    }
+
+    /**
+     * A token of the realm's built-in {@code admin-cli} client for a demo user: signed by the realm
+     * and naming its issuer, but for the admin API's audience and without {@code customer_id}.
+     */
+    static String otherAudienceToken(String username) {
+        return passwordGrant(REALM, "admin-cli", username, Stack.required("KEYCLOAK_DEMO_PASSWORD"));
+    }
+
+    /**
+     * Adds a realm user without a {@code customer_id} attribute, with the demo password, and returns
+     * a {@code txagg-cli} token for it. {@link #deleteUser} must remove it again: the realm's users
+     * are otherwise exactly the demo customers.
+     */
+    static String userWithoutCustomerIdToken(String username) {
+        deleteUser(username);
+        Map<String, Object> user = Map.of(
+                "username", username,
+                "enabled", true,
+                "emailVerified", true,
+                "email", username + "@example.invalid",
+                "firstName", "E2e",
+                "lastName", "Test",
+                "credentials", List.of(Map.of(
+                        "type", "password", "temporary", false, "value", Stack.required("KEYCLOAK_DEMO_PASSWORD"))));
+        int created = Stack.postJson(users(), JsonMapper.shared().writeValueAsString(user), admin()).statusCode();
+        if (created != 201) {
+            fail("Keycloak admin API created user %s with status %d", username, created);
+        }
+        return userToken(username);
+    }
+
+    /** Removes the realm user {@code username}, if there is one. */
+    static void deleteUser(String username) {
+        HttpResponse<String> found = Stack.get(
+                users() + "?exact=true&username=" + URLEncoder.encode(username, StandardCharsets.UTF_8), admin());
+        if (found.statusCode() != 200) {
+            fail("Keycloak admin API looked up user %s with status %d", username, found.statusCode());
+        }
+        for (JsonNode user : Stack.json(found)) {
+            int deleted = Stack.delete(users() + "/" + user.path("id").asString(), admin()).statusCode();
+            if (deleted != 204) {
+                fail("Keycloak admin API deleted user %s with status %d", username, deleted);
+            }
+        }
+    }
+
+    private static String users() {
+        return Stack.keycloak() + "/admin/realms/" + REALM + "/users";
+    }
+
+    /** The headers of an admin API call, with a token of the master realm's admin. */
+    private static Map<String, String> admin() {
+        String token = passwordGrant("master", "admin-cli", "admin", Stack.required("KEYCLOAK_ADMIN_PASSWORD"));
+        return Map.of("Authorization", "Bearer " + token, "Accept", "application/json");
     }
 
     private static String passwordGrant(String realm, String client, String username, String password) {

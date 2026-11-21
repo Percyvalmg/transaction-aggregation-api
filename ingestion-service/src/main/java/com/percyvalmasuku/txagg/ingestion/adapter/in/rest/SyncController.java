@@ -5,6 +5,9 @@ import com.percyvalmasuku.txagg.ingestion.application.RequestSync;
 import com.percyvalmasuku.txagg.ingestion.domain.Sync;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.net.URI;
 import java.time.ZoneId;
@@ -46,6 +49,16 @@ public class SyncController {
                     + "most one sync in flight: while one is, this answers with that sync and its Location. "
                     + "Within the cooldown after a sync ended COMPLETE or PARTIAL it answers 429 with "
                     + "Retry-After in seconds; a FAILED sync starts no cooldown.")
+    @ApiResponse(responseCode = "202",
+            description = "The sync created, or the caller's sync already in flight; follow its Location.",
+            headers = @Header(name = "Location", description = "/syncs/{id} of the sync.",
+                    schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "403", description = "forbidden: the token has no customer_id claim holding a "
+            + "lower-case UUID, or its customer is not registered; no sync is created")
+    @ApiResponse(responseCode = "429", description = "too-many-requests: within the cooldown after the caller's "
+            + "last sync ended COMPLETE or PARTIAL; no sync is created",
+            headers = @Header(name = "Retry-After", description = "Whole seconds until the cooldown ends, rounded up.",
+                    schema = @Schema(type = "integer")))
     @PostMapping(path = "/syncs", version = "1", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<SyncView> request(@Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt) {
         Sync sync = requestSync.request(CurrentCustomer.of(jwt));
@@ -59,6 +72,8 @@ public class SyncController {
             summary = "Follow one of my syncs",
             description = "The overall status and one entry per source. COMPLETE means ingested and published, "
                     + "not necessarily categorised.")
+    @ApiResponse(responseCode = "200", description = "The sync.")
+    @ApiResponse(responseCode = "404", description = "not-found: no sync of the caller has this id")
     @GetMapping(path = "/syncs/{id}", version = "1", produces = MediaType.APPLICATION_JSON_VALUE)
     public SyncView get(
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt jwt,

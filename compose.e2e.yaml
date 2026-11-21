@@ -5,8 +5,9 @@
 # The mock's background generator is off, so each customer's totals change only through the suite's
 # own emits, which WalkthroughIT reads live from the mock; the e2e classes must run one after
 # another, not in parallel, since SourceIsolationE2EIT fails POS for every customer. Ingestion polls, its circuit breakers' open wait and its
-# metrics export are shortened so the isolation and recovery test finishes in a few minutes;
-# compose.yaml's defaults are unchanged.
+# metrics export are shortened so the isolation and recovery test finishes in a few minutes, and
+# the sync cooldown is off so the sync tests can sync one customer again and a rerun meets no 429
+# (SyncApiIT proves the cooldown); compose.yaml's defaults are unchanged.
 
 services:
   mock-sources:
@@ -18,3 +19,4 @@ services:
       TXAGG_INGESTION_POLL_INTERVAL: 5s
       RESILIENCE4J_CIRCUITBREAKER_CONFIGS_DEFAULT_WAITDURATIONINOPENSTATE: 10s
       TXAGG_OTLP_METRICS_STEP: 5s
+      TXAGG_SYNC_COOLDOWN: 0s

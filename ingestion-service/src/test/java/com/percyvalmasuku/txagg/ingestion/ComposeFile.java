@@ -34,6 +34,11 @@ final class ComposeFile {
         }
     }
 
+    /** A file of the repository, by its path from the root. */
+    static Path path(String fromRoot) {
+        return REPOSITORY_ROOT.resolve(fromRoot);
+    }
+
     /** The one script that defines roles and schemas (AD-2). */
     static Path postgresInitScript() {
         return REPOSITORY_ROOT.resolve("infra/postgres/01-roles-and-schemas.sh");

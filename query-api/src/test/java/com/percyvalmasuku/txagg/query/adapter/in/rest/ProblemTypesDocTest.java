@@ -16,20 +16,23 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * {@code docs/problem-types.md} lists every {@link ProblemCode} once with its status, and nothing
- * else; no problem type is spelt out in the main sources outside the enum.
+ * {@code docs/problem-types.md} lists every {@link ProblemCode} once with its status, and no other
+ * code as served by {@code query-api}; no problem type is spelt out in the main sources outside the enum.
  */
 class ProblemTypesDocTest {
 
     /** A concrete type such as {@code urn:txagg:problem:not-found}; the {@code <code>} placeholder is not one. */
     private static final Pattern SPELT_TYPE = Pattern.compile("urn:txagg:problem:[a-z]");
-    private static final Pattern ROW = Pattern.compile("^\\|\\s*`([a-z-]+)`\\s*\\|\\s*(\\d{3})\\s*\\|.*\\|\\s*$");
+    /** Code, status and the "Served by" column, which names the services that answer with the code. */
+    private static final Pattern ROW =
+            Pattern.compile("^\\|\\s*`([a-z-]+)`\\s*\\|\\s*(\\d{3})\\s*\\|([^|]*)\\|");
 
     @Test
     void docListsEveryCodeOnceWithItsStatusAndNoOther() throws IOException {
         List<String[]> rows = Files.readAllLines(repository().resolve("docs/problem-types.md")).stream()
                 .map(ROW::matcher)
-                .filter(Matcher::matches)
+                .filter(Matcher::lookingAt)
+                .filter(row -> Arrays.stream(row.group(3).split(",")).map(String::strip).toList().contains("query-api"))
                 .map(row -> new String[] {row.group(1), row.group(2)})
                 .toList();
 
