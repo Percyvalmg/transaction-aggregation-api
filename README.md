@@ -191,6 +191,23 @@ curl -s "http://localhost:8080/aggregates/cash-flow?from=2026-11-01&to=2026-11-3
 #  {"start":"2026-11-02","end":"2026-11-08",…},…,{"start":"2026-11-30","end":"2026-11-30",…}]}]}
 ```
 
+Spend is debits only, categorised in any category that is not excluded from spend: `TRANSFERS`
+(money moved between the customer's own accounts) is in no spend figure, `UNCATEGORISED` (no rule
+matched) counts, and credits never do. Debits still awaiting categorisation are reported as
+`awaitingCategorisation` beside `totalSpend` and are inside no category, group or total; once the
+categoriser catches up, the amount moves into its category. Spend by category lists, per currency,
+the category groups with spend in the range in the taxonomy's display order, each with its `total`
+and its categories (only those with spend), so a group total is the sum of its categories and
+`totalSpend` the sum of the groups:
+
+```sh
+curl -s "http://localhost:8080/aggregates/spend/by-category?from=2026-11-01&to=2026-11-30" \
+  -H "Authorization: Bearer $TOKEN"
+# {"from":"2026-11-01","to":"2026-11-30","currencies":[{"currency":"ZAR","totalSpend":"…",
+#  "awaitingCategorisation":"…","groups":[{"code":"OPERATING","name":"Operating","total":"…",
+#  "categories":[{"code":"UTILITIES","name":"Utilities","total":"…"},…]},…]}]}
+```
+
 ## Sync on demand
 
 `ingestion-service` (host port **8081**) fetches a customer's sources now, instead of at the next

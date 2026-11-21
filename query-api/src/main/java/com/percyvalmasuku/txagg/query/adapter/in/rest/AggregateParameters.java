@@ -16,6 +16,11 @@ final class AggregateParameters {
     static final String TO = "to";
     static final String GRANULARITY = "granularity";
 
+    /** The descriptions of {@code from} and {@code to}, the same on every aggregate endpoint. */
+    static final String FROM_DESCRIPTION = "First business date, inclusive (ISO date).";
+    static final String TO_DESCRIPTION = "Last business date, inclusive (ISO date); not before from, and at most 366 "
+            + "days counted inclusively.";
+
     private AggregateParameters() {}
 
     /** A business date is a four-digit year: wider ISO years parse but PostgreSQL cannot hold them all. */
