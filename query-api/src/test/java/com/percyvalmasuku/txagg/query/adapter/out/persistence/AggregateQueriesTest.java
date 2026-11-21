@@ -16,7 +16,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 class AggregateQueriesTest {
 
     static List<Class<?>> aggregateQueries() {
-        return List.of(CashFlowQuery.class);
+        return List.of(CashFlowQuery.class, SpendQuery.class);
     }
 
     @ParameterizedTest

@@ -9,7 +9,8 @@ import java.util.Objects;
  * their source, status or category: what cash flow is built from.
  */
 public record DailyTotal(
-        String currency, LocalDate businessDate, ReadTransaction.Direction direction, BigDecimal amount) {
+        String currency, LocalDate businessDate, ReadTransaction.Direction direction, BigDecimal amount)
+        implements Daily {
 
     public DailyTotal {
         Objects.requireNonNull(currency, "currency");

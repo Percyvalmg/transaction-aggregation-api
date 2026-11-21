@@ -403,6 +403,231 @@
         }
       }
     },
+    "/aggregates/spend/by-source" : {
+      "get" : {
+        "tags" : [ "Aggregates" ],
+        "summary" : "Get my spend by source",
+        "description" : "Spend and debits awaiting categorisation per source the money left through. Spend is debits categorised to a category that counts toward spend (UNCATEGORISED counts, TRANSFERS does not); debits still awaiting categorisation are reported beside it as awaitingCategorisation, in no spend figure. Credits are in neither. One block per currency with no conversion. Days are business dates in the business zone (Africa/Johannesburg by default). Only sources with spend or debits awaiting categorisation are listed.",
+        "operationId" : "getSpendBySource",
+        "parameters" : [ {
+          "name" : "from",
+          "in" : "query",
+          "description" : "First business date, inclusive (ISO date).",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "example" : "2026-11-01"
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "description" : "Last business date, inclusive (ISO date); not before from, and at most 366 days counted inclusively.",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "example" : "2026-11-30"
+        }, {
+          "name" : "API-Version",
+          "in" : "header",
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "1" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SpendBySourceView"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "invalid-parameter, unsupported-api-version or bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "unauthenticated: no valid bearer token",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "forbidden: the token has no customer_id claim holding a lower-case UUID",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "406" : {
+            "description" : "not-acceptable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "internal-error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "service-unavailable: the database or the token key set is out of reach; retry later",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/aggregates/spend/by-period" : {
+      "get" : {
+        "tags" : [ "Aggregates" ],
+        "summary" : "Get my spend by period",
+        "description" : "Spend and debits awaiting categorisation per period. Spend is debits categorised to a category that counts toward spend (UNCATEGORISED counts, TRANSFERS does not); debits still awaiting categorisation are reported beside it as awaitingCategorisation, in no spend figure. Credits are in neither. One block per currency with no conversion. Days are business dates in the business zone (Africa/Johannesburg by default). Every period of the range is listed, those without spend at zero, and a period cut by the range carries its actual start and end.",
+        "operationId" : "getSpendByPeriod",
+        "parameters" : [ {
+          "name" : "from",
+          "in" : "query",
+          "description" : "First business date, inclusive (ISO date).",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "example" : "2026-11-01"
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "description" : "Last business date, inclusive (ISO date); not before from, and at most 366 days counted inclusively.",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "example" : "2026-11-30"
+        }, {
+          "name" : "granularity",
+          "in" : "query",
+          "description" : "Period length: a day, an ISO week (Monday to Sunday) or a calendar month.",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "day", "week", "month" ]
+          }
+        }, {
+          "name" : "API-Version",
+          "in" : "header",
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "1" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SpendByPeriodView"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "invalid-parameter, unsupported-api-version or bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "unauthenticated: no valid bearer token",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "forbidden: the token has no customer_id claim holding a lower-case UUID",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "406" : {
+            "description" : "not-acceptable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "internal-error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "service-unavailable: the database or the token key set is out of reach; retry later",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/aggregates/cash-flow" : {
       "get" : {
         "tags" : [ "Aggregates" ],
@@ -659,6 +884,158 @@
           }
         },
         "required" : [ "groups" ]
+      },
+      "CurrencySpendBySourceView" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string",
+            "example" : "ZAR"
+          },
+          "totalSpend" : {
+            "type" : "string",
+            "format" : "decimal",
+            "description" : "Spend in the range: the sum of the sources' spend.",
+            "example" : "1830.25"
+          },
+          "awaitingCategorisation" : {
+            "type" : "string",
+            "format" : "decimal",
+            "description" : "Debits in the range still awaiting categorisation; in no spend figure.",
+            "example" : "120.00"
+          },
+          "sources" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SourceSpendView"
+            }
+          }
+        },
+        "required" : [ "awaitingCategorisation", "currency", "sources", "totalSpend" ]
+      },
+      "SourceSpendView" : {
+        "type" : "object",
+        "properties" : {
+          "source" : {
+            "type" : "string",
+            "enum" : [ "CARD", "EFT", "CASH_VOUCHER", "POS" ]
+          },
+          "spend" : {
+            "type" : "string",
+            "format" : "decimal",
+            "example" : "250.00"
+          },
+          "awaitingCategorisation" : {
+            "type" : "string",
+            "format" : "decimal",
+            "example" : "0.00"
+          }
+        },
+        "required" : [ "awaitingCategorisation", "source", "spend" ]
+      },
+      "SpendBySourceView" : {
+        "type" : "object",
+        "properties" : {
+          "from" : {
+            "type" : "string",
+            "format" : "date",
+            "example" : "2026-11-01"
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date",
+            "example" : "2026-11-30"
+          },
+          "currencies" : {
+            "type" : "array",
+            "description" : "One block per currency with spend or debits awaiting categorisation in the range, by currency code; amounts of different currencies are never added together. Empty when there is none.",
+            "items" : {
+              "$ref" : "#/components/schemas/CurrencySpendBySourceView"
+            }
+          }
+        },
+        "required" : [ "currencies", "from", "to" ]
+      },
+      "CurrencySpendByPeriodView" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string",
+            "example" : "ZAR"
+          },
+          "totalSpend" : {
+            "type" : "string",
+            "format" : "decimal",
+            "description" : "Spend in the range: the sum of the periods' spend.",
+            "example" : "1830.25"
+          },
+          "awaitingCategorisation" : {
+            "type" : "string",
+            "format" : "decimal",
+            "description" : "Debits in the range still awaiting categorisation; in no spend figure.",
+            "example" : "120.00"
+          },
+          "periods" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PeriodSpendView"
+            }
+          }
+        },
+        "required" : [ "awaitingCategorisation", "currency", "periods", "totalSpend" ]
+      },
+      "PeriodSpendView" : {
+        "type" : "object",
+        "properties" : {
+          "start" : {
+            "type" : "string",
+            "format" : "date",
+            "example" : "2026-11-02"
+          },
+          "end" : {
+            "type" : "string",
+            "format" : "date",
+            "example" : "2026-11-08"
+          },
+          "spend" : {
+            "type" : "string",
+            "format" : "decimal",
+            "example" : "250.00"
+          },
+          "awaitingCategorisation" : {
+            "type" : "string",
+            "format" : "decimal",
+            "example" : "0.00"
+          }
+        },
+        "required" : [ "awaitingCategorisation", "end", "spend", "start" ]
+      },
+      "SpendByPeriodView" : {
+        "type" : "object",
+        "properties" : {
+          "from" : {
+            "type" : "string",
+            "format" : "date",
+            "example" : "2026-11-01"
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date",
+            "example" : "2026-11-30"
+          },
+          "granularity" : {
+            "type" : "string",
+            "enum" : [ "day", "week", "month" ]
+          },
+          "currencies" : {
+            "type" : "array",
+            "description" : "One block per currency with spend or debits awaiting categorisation in the range, by currency code; amounts of different currencies are never added together. Empty when there is none.",
+            "items" : {
+              "$ref" : "#/components/schemas/CurrencySpendByPeriodView"
+            }
+          }
+        },
+        "required" : [ "currencies", "from", "granularity", "to" ]
       },
       "CashFlowView" : {
         "type" : "object",
