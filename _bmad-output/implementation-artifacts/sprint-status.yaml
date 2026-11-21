@@ -64,8 +64,8 @@ development_status:
 
   epic-4: in-progress
   4-1-a-customer-retrieves-their-cash-flow: done
-  4-2-a-customer-retrieves-spend-by-category-and-group: backlog
-  4-3-a-customer-retrieves-spend-by-period-and-by-source: backlog
+  4-2-a-customer-retrieves-spend-by-category-and-group: done
+  4-3-a-customer-retrieves-spend-by-period-and-by-source: done
   4-4-aggregates-match-hand-computed-totals: backlog
   epic-4-retrospective: optional
 

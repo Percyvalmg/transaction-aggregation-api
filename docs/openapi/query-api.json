@@ -628,6 +628,114 @@
         }
       }
     },
+    "/aggregates/spend/by-category" : {
+      "get" : {
+        "tags" : [ "Aggregates" ],
+        "summary" : "Get my spend by category and group",
+        "description" : "Spend per category group and category, one block per currency with no conversion. Spend is categorised debits in every category not excluded from spend: transfers are in no figure, Uncategorised counts, credits never do. Debits awaiting categorisation are reported as awaitingCategorisation beside totalSpend and are in no group or category. Only groups and categories with spend in the range are listed, in the taxonomy's display order. Days are business dates in the business zone (Africa/Johannesburg by default).",
+        "operationId" : "getSpendByCategory",
+        "parameters" : [ {
+          "name" : "from",
+          "in" : "query",
+          "description" : "First business date, inclusive (ISO date).",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "example" : "2026-11-01"
+        }, {
+          "name" : "to",
+          "in" : "query",
+          "description" : "Last business date, inclusive (ISO date); not before from, and at most 366 days counted inclusively.",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "example" : "2026-11-30"
+        }, {
+          "name" : "API-Version",
+          "in" : "header",
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "1" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SpendByCategoryView"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "invalid-parameter, unsupported-api-version or bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "unauthenticated: no valid bearer token",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "forbidden: the token has no customer_id claim holding a lower-case UUID",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "406" : {
+            "description" : "not-acceptable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "internal-error",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "service-unavailable: the database or the token key set is out of reach; retry later",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/aggregates/cash-flow" : {
       "get" : {
         "tags" : [ "Aggregates" ],
@@ -1036,6 +1144,102 @@
           }
         },
         "required" : [ "currencies", "from", "granularity", "to" ]
+      },
+      "CategorySpendView" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "example" : "UTILITIES"
+          },
+          "name" : {
+            "type" : "string",
+            "example" : "Utilities"
+          },
+          "total" : {
+            "type" : "string",
+            "format" : "decimal",
+            "example" : "530.25"
+          }
+        },
+        "required" : [ "code", "name", "total" ]
+      },
+      "CurrencySpendView" : {
+        "type" : "object",
+        "properties" : {
+          "currency" : {
+            "type" : "string",
+            "example" : "ZAR"
+          },
+          "totalSpend" : {
+            "type" : "string",
+            "format" : "decimal",
+            "description" : "Categorised debits in every category but those excluded from spend (Transfers), Uncategorised included; the sum of the group totals.",
+            "example" : "1830.25"
+          },
+          "awaitingCategorisation" : {
+            "type" : "string",
+            "format" : "decimal",
+            "description" : "Debits awaiting categorisation; in no group, category or totalSpend.",
+            "example" : "120.00"
+          },
+          "groups" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/GroupSpendView"
+            }
+          }
+        },
+        "required" : [ "awaitingCategorisation", "currency", "groups", "totalSpend" ]
+      },
+      "GroupSpendView" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "example" : "OPERATING"
+          },
+          "name" : {
+            "type" : "string",
+            "example" : "Operating"
+          },
+          "total" : {
+            "type" : "string",
+            "format" : "decimal",
+            "description" : "The sum of the group's categories.",
+            "example" : "830.25"
+          },
+          "categories" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CategorySpendView"
+            }
+          }
+        },
+        "required" : [ "categories", "code", "name", "total" ]
+      },
+      "SpendByCategoryView" : {
+        "type" : "object",
+        "properties" : {
+          "from" : {
+            "type" : "string",
+            "format" : "date",
+            "example" : "2026-11-01"
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date",
+            "example" : "2026-11-30"
+          },
+          "currencies" : {
+            "type" : "array",
+            "description" : "One block per currency with spend or debits awaiting categorisation in the range, by currency code; amounts of different currencies are never added together. Empty when there is none.",
+            "items" : {
+              "$ref" : "#/components/schemas/CurrencySpendView"
+            }
+          }
+        },
+        "required" : [ "currencies", "from", "to" ]
       },
       "CashFlowView" : {
         "type" : "object",

@@ -191,15 +191,29 @@ curl -s "http://localhost:8080/aggregates/cash-flow?from=2026-11-01&to=2026-11-3
 #  {"start":"2026-11-02","end":"2026-11-08",…},…,{"start":"2026-11-30","end":"2026-11-30",…}]}]}
 ```
 
-Spend counts `DEBIT` amounts categorised to a category that counts toward spend: `UNCATEGORISED`
-counts, `TRANSFERS` does not, and credits never do. Debits still awaiting categorisation are
-reported beside it as `awaitingCategorisation`, in no spend figure; once categorised they move into
-spend (or out of both, for a transfer). Spend by period takes `granularity` as cash flow does and
+Spend is debits only, categorised in any category that is not excluded from spend: `TRANSFERS`
+(money moved between the customer's own accounts) is in no spend figure, `UNCATEGORISED` (no rule
+matched) counts, and credits never do. Debits still awaiting categorisation are reported as
+`awaitingCategorisation` beside `totalSpend` and are inside no category, group or total; once the
+categoriser catches up, the amount moves into its category. Spend by category lists, per currency,
+the category groups with spend in the range in the taxonomy's display order, each with its `total`
+and its categories (only those with spend), so a group total is the sum of its categories and
+`totalSpend` the sum of the groups:
+
+```sh
+curl -s "http://localhost:8080/aggregates/spend/by-category?from=2026-11-01&to=2026-11-30" \
+  -H "Authorization: Bearer $TOKEN"
+# {"from":"2026-11-01","to":"2026-11-30","currencies":[{"currency":"ZAR","totalSpend":"…",
+#  "awaitingCategorisation":"…","groups":[{"code":"OPERATING","name":"Operating","total":"…",
+#  "categories":[{"code":"UTILITIES","name":"Utilities","total":"…"},…]},…]}]}
+```
+
+Spend by period takes `granularity` as cash flow does and
 lists every period with its `spend` and `awaitingCategorisation`; spend by source lists each source
 (`CARD`, `EFT`, `CASH_VOUCHER`, `POS`) with spend or debits awaiting categorisation in the range. Unlike
 cash flow, a currency with neither spend nor debits awaiting categorisation in the range (only
-credits or transfers) has no block. For the same range, each currency's `totalSpend` and
-`awaitingCategorisation` are the same on both:
+credits or transfers) has no block on any spend endpoint. For the same range, each currency's
+`totalSpend` and `awaitingCategorisation` are the same on all three:
 
 ```sh
 curl -s "http://localhost:8080/aggregates/spend/by-period?from=2026-11-01&to=2026-11-30&granularity=month" \

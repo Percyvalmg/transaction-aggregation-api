@@ -14,25 +14,30 @@ import org.springframework.stereotype.Repository;
 
 /**
  * The daily spend of one customer, for spend by period and by source (FR26, FR27, FR29; AD-13: read
- * endpoints call it directly). It reads the daily rollups only (AD-9), never the read model's
- * transactions, joined to the taxonomy for {@code excluded_from_spend}.
+ * endpoints call it directly), and the spend rule every spend query takes. It reads the daily
+ * rollups only (AD-9), never the read model's transactions, joined to the taxonomy for
+ * {@code excluded_from_spend} and the category's group.
  *
  * <p>The spend rule (Story 4.2) is written once, here: {@link #SPENDING_DEBITS} keeps the debits
  * that count, whether as spend or as awaiting categorisation, and {@link #SPEND} and
  * {@link #AWAITING} split them. Spend is a debit under a category that is not excluded from spend
  * ({@code UNCATEGORISED} counts, {@code TRANSFERS} does not); awaiting categorisation is a debit under
- * the pending marker, which joins to no category. Credits are never in either.
+ * the pending marker, which joins to no category. Credits are never in either. {@link SpendByCategoryQuery} builds on the same fragments, so the three spend
+ * endpoints cannot disagree.
  */
 @Repository
 public class SpendQuery {
 
     /**
      * The rollups of {@code :customerId} between {@code :from} and {@code :to} that count toward spend
-     * or awaiting categorisation, as {@code r}; bind them with {@link #bindRule}.
+     * or awaiting categorisation, as {@code r}, with category {@code c} and group {@code g} (both null
+     * under the pending marker); bind them with {@link #bindRule}. Every other category code is one of
+     * the taxonomy, and each join is on a primary key, so the joins neither lose nor repeat a rollup.
      */
     static final String SPENDING_DEBITS = """
               from daily_rollup r
               left join category c on c.code = r.category_code
+              left join category_group g on g.code = c.group_code
              where r.customer_id = :customerId and r.business_date between :from and :to
                and r.direction = :debit and c.excluded_from_spend is not true
             """;

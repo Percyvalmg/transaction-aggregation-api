@@ -27,8 +27,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * {@code GET /aggregates/spend/by-period} and {@code GET /aggregates/spend/by-source} over HTTP
- * with signed test tokens (Story 4.3). Transactions are written through the use case, so both
- * endpoints read the rollups the projection keeps.
+ * with signed test tokens (Story 4.3), checked against {@code GET /aggregates/spend/by-category}
+ * (Story 4.2) for the same totals. Transactions are written through the use case, so every endpoint
+ * reads the rollups the projection keeps.
  */
 class SpendApiIT {
 
@@ -36,6 +37,7 @@ class SpendApiIT {
     private static final TestTokens TOKENS = TestTokens.start();
     private static final String BY_PERIOD = "/aggregates/spend/by-period";
     private static final String BY_SOURCE = "/aggregates/spend/by-source";
+    private static final String BY_CATEGORY = "/aggregates/spend/by-category";
     private static final ReadTransaction.Direction CREDIT = ReadTransaction.Direction.CREDIT;
     private static final ReadTransaction.Direction DEBIT = ReadTransaction.Direction.DEBIT;
     private static final ReadTransaction.Source CARD = ReadTransaction.Source.CARD;
@@ -77,10 +79,12 @@ class SpendApiIT {
 
         JsonNode byPeriod = get(customer, BY_PERIOD, range + "&granularity=day");
         JsonNode bySource = get(customer, BY_SOURCE, range);
+        JsonNode byCategory = get(customer, BY_CATEGORY, range);
 
         assertThat(byPeriod.get("granularity").asString()).isEqualTo("day");
         assertThat(blocks(byPeriod)).containsExactly("USD 2.00/0.00", "ZAR 15.25/3.00");
         assertThat(blocks(bySource)).as("same totals by source").isEqualTo(blocks(byPeriod));
+        assertThat(blocks(byCategory)).as("same totals by category").isEqualTo(blocks(byPeriod));
         assertThat(lines(byPeriod, "ZAR", "periods")).containsExactly(
                 "2026-11-02..2026-11-02 15.25/0.00",
                 "2026-11-03..2026-11-03 0.00/0.00",
@@ -91,7 +95,8 @@ class SpendApiIT {
         for (String currency : List.of("USD", "ZAR")) {
             assertThat(sum(byPeriod, currency, "periods")).as("period sums %s", currency)
                     .isEqualTo(sum(bySource, currency, "sources"))
-                    .isEqualTo(total(byPeriod, currency));
+                    .isEqualTo(total(byPeriod, currency))
+                    .isEqualTo(total(byCategory, currency));
         }
     }
 
