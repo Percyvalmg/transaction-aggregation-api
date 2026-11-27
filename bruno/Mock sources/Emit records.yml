@@ -1,0 +1,24 @@
+info:
+  name: Emit records
+  type: http
+  seq: 5
+
+http:
+  method: POST
+  url: "{{mockSourcesUrl}}/admin/emit"
+  body:
+    type: json
+    data: |-
+      {
+        "source": "EFT",
+        "customerId": "{{demoSpazaCustomerId}}",
+        "count": 2
+      }
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: Appends records for a demo customer. Optional `transactedAt` (ISO 8601 instant) for a late arrival.

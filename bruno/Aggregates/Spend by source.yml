@@ -1,0 +1,22 @@
+info:
+  name: Spend by source
+  type: http
+  seq: 4
+
+http:
+  method: GET
+  url: "{{queryApiUrl}}/aggregates/spend/by-source?from={{from}}&to={{to}}"
+  params:
+    - name: from
+      value: "{{from}}"
+      type: query
+    - name: to
+      value: "{{to}}"
+      type: query
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

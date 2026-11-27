@@ -1,0 +1,8 @@
+info:
+  name: Mock sources
+  type: folder
+  seq: 5
+
+docs:
+  content: "Admin endpoints of `mock-sources` (no token). Sources: CARD, EFT, CASH_VOUCHER, POS."
+  type: text/markdown
