@@ -1,0 +1,22 @@
+name: local
+variables:
+  - name: queryApiUrl
+    value: http://localhost:8080
+  - name: ingestionUrl
+    value: http://localhost:8081
+  - name: mockSourcesUrl
+    value: http://localhost:8082
+  - name: keycloakUrl
+    value: http://localhost:8180
+  - name: username
+    value: demo-spaza
+  - name: password
+    value: "{{process.env.KEYCLOAK_DEMO_PASSWORD}}"
+  - name: from
+    value: ""
+  - name: to
+    value: ""
+  - name: granularity
+    value: month
+  - name: demoSpazaCustomerId
+    value: 2540e6ad-271b-41a3-8772-171d45777b1f

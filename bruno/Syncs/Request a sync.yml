@@ -1,0 +1,26 @@
+info:
+  name: Request a sync
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{ingestionUrl}}/syncs"
+  auth: inherit
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const location = res.headers && (res.headers.location || res.headers.Location);
+        if (location) bru.setVar("syncId", location.split("/").pop());
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: |-
+  202 with `Location: /syncs/{id}`; stores the id in `syncId`. Within 60 s of the last
+  completed sync it answers 429 with `Retry-After`.

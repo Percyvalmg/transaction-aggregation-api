@@ -1,0 +1,18 @@
+info:
+  name: Heal faults
+  type: http
+  seq: 4
+
+http:
+  method: DELETE
+  url: "{{mockSourcesUrl}}/admin/sources/:source/faults"
+  params:
+    - name: source
+      value: POS
+      type: path
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

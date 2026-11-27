@@ -59,6 +59,13 @@ The public API is served on two host ports, each with its Swagger UI (open witho
 Keycloak (tokens) is on port 8180, `mock-sources` on 8082 and Grafana (traces and metrics) on 3000:
 see [Host ports](#host-ports).
 
+A [Bruno](https://www.usebruno.com/) collection in `bruno/` calls every endpoint of both services
+and the mock's admin endpoints. Copy its secrets first (`cp bruno/.env.example bruno/.env`), then
+open the folder in Bruno and select the `local` environment: the
+collection fetches and refreshes a Keycloak token on its own (password grant, `demo-spaza` by
+default; change `username` in the environment to switch customer). From the command line:
+`cd bruno && bru run --env local Transactions Categories Aggregates Syncs`.
+
 ## Walkthrough
 
 Run the steps in order, in one shell, from the repository root; each reuses the variables of the

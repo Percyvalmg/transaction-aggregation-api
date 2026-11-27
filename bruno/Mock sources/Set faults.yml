@@ -1,0 +1,26 @@
+info:
+  name: Set faults
+  type: http
+  seq: 3
+
+http:
+  method: PUT
+  url: "{{mockSourcesUrl}}/admin/sources/:source/faults"
+  params:
+    - name: source
+      value: POS
+      type: path
+  body:
+    type: json
+    data: |-
+      {
+        "errorRate": 1
+      }
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: "Body fields (all optional): `latencyMs`, `hang`, `errorRate` (0 to 1), `failNext`."

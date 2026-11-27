@@ -1,0 +1,18 @@
+info:
+  name: Get faults
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: "{{mockSourcesUrl}}/admin/sources/:source/faults"
+  params:
+    - name: source
+      value: POS
+      type: path
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
