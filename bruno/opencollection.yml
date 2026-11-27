@@ -1,0 +1,64 @@
+opencollection: 1.0.0
+
+info:
+  name: transaction-aggregation-api
+  version: "1"
+
+request:
+  headers:
+    - name: API-Version
+      value: "1"
+  auth:
+    type: oauth2
+    flow: resource_owner_password_credentials
+    accessTokenUrl: "{{keycloakUrl}}/realms/txagg/protocol/openid-connect/token"
+    refreshTokenUrl: "{{keycloakUrl}}/realms/txagg/protocol/openid-connect/token"
+    credentials:
+      clientId: txagg-cli
+      placement: body
+    resourceOwner:
+      username: "{{username}}"
+      password: "{{password}}"
+    tokenConfig:
+      id: txagg
+      placement:
+        header: Bearer
+      source: access_token
+    settings:
+      autoFetchToken: true
+      autoRefreshToken: true
+  scripts:
+    - type: before-request
+      code: |-
+        // Default the aggregate date range to the year to date in the business zone
+        // (Africa/Johannesburg, UTC+2, no DST) when the environment leaves from/to blank.
+        const today = new Date(Date.now() + 2 * 3600 * 1000).toISOString().slice(0, 10);
+        if (!bru.getEnvVar("from")) bru.setVar("from", today.slice(0, 4) + "-01-01");
+        if (!bru.getEnvVar("to")) bru.setVar("to", today);
+
+docs:
+  content: |-
+    # transaction-aggregation-api
+
+    Requests for the local Docker Compose stack (`docker compose up --detach --wait`).
+
+    Secrets live in `bruno/.env` (git-ignored): `cp .env.example .env` before the first call.
+    The demo users' password is read as `{{process.env.KEYCLOAK_DEMO_PASSWORD}}`.
+
+    Auth is set once on the collection: OAuth2 password grant against the local Keycloak
+    (`txagg` realm, public client `txagg-cli`). Bruno fetches the token on the first call and
+    refreshes it; tokens last 15 minutes. Switch customer by changing `username` in the
+    `local` environment (`demo-spaza`, `demo-salon`, `demo-courier`).
+
+    Mock sources requests need no token.
+
+    `from` / `to` default to the year to date when left blank in the environment.
+    "List transactions" stores the first id in `transactionId`; "Request a sync" stores
+    the sync id in `syncId`.
+  type: text/markdown
+bundled: false
+extensions:
+  bruno:
+    ignore:
+      - node_modules
+      - .git

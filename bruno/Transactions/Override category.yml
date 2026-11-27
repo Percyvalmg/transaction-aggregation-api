@@ -1,0 +1,23 @@
+info:
+  name: Override category
+  type: http
+  seq: 3
+
+http:
+  method: PUT
+  url: "{{queryApiUrl}}/transactions/{{transactionId}}/category"
+  body:
+    type: json
+    data: |-
+      {
+        "categoryCode": "TRANSFERS"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+docs: 'Sets the category of `transactionId`; status becomes OVERRIDDEN. Codes: see "List categories".'
