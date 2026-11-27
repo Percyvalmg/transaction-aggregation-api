@@ -36,6 +36,7 @@ import java.util.regex.Pattern;
  * @param status where the transaction stands in categorisation
  * @param minAmount the least amount, inclusive
  * @param maxAmount the greatest amount, inclusive
+ * @param q text the description contains, ignoring case (FR23); matched as sent, never logged
  */
 public record TransactionFilterParams(
         @Parameter(description = "Earliest business date (Africa/Johannesburg), inclusive.",
@@ -68,12 +69,23 @@ public record TransactionFilterParams(
         @Parameter(description = "Greatest amount (the magnitude, whatever the direction), inclusive; not "
                                 + "below minAmount.",
                         schema = @Schema(type = "string", pattern = AMOUNT_PATTERN, example = "2500"))
-                String maxAmount) {
+                String maxAmount,
+        @Parameter(description = "Text the description contains, ignoring case; matched as sent, without "
+                                + "trimming, and %, _ and \\ in it match themselves. 2 to 100 Unicode code points, "
+                                + "without NUL.",
+                        schema = @Schema(type = "string", minLength = Q_MIN_LENGTH, maxLength = Q_MAX_LENGTH,
+                                example = "woolworths"))
+                String q) {
 
     /** The taxonomy's code format; a code must also be in the taxonomy. */
     static final String CODE_PATTERN = "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$";
     /** Non-negative, at most 15 integer and 4 fraction digits: what {@code numeric(19,4)} holds. */
     static final String AMOUNT_PATTERN = "^\\d{1,15}(\\.\\d{1,4})?$";
+
+    /** The fewest characters (code points) of a search. */
+    static final int Q_MIN_LENGTH = 2;
+    /** The most characters (code points) of a search. */
+    static final int Q_MAX_LENGTH = 100;
 
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,15}(?:\\.\\d{1,4})?");
@@ -94,6 +106,7 @@ public record TransactionFilterParams(
         CategorisationStatus statusValue = parse("status", status, CategorisationStatus::valueOf);
         BigDecimal min = parse("minAmount", minAmount, TransactionFilterParams::amount);
         BigDecimal max = parse("maxAmount", maxAmount, TransactionFilterParams::amount);
+        String search = parse("q", q, TransactionFilterParams::search);
         if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
             throw new InvalidParameterException("from");
         }
@@ -107,7 +120,8 @@ public record TransactionFilterParams(
                 .anyMatch(known -> known.code().equals(code)) ? code : null);
         String group = parse("groupCode", groupCode, code -> groups.get().stream()
                 .anyMatch(known -> known.code().equals(code)) ? code : null);
-        return new Filter(fromDate, toDate, category, group, sourceValue, directionValue, statusValue, min, max);
+        return new Filter(fromDate, toDate, category, group, sourceValue, directionValue, statusValue, min, max,
+                search);
     }
 
     /**
@@ -127,6 +141,7 @@ public record TransactionFilterParams(
         append(canonical, "status", filter.status());
         append(canonical, "minAmount", normalised(filter.minAmount()));
         append(canonical, "maxAmount", normalised(filter.maxAmount()));
+        append(canonical, "q", filter.search());
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest(canonical.toString().getBytes(StandardCharsets.UTF_8));
@@ -170,6 +185,15 @@ public record TransactionFilterParams(
     /** {@code YYYY-MM-DD} only, a real date: ISO's wider forms such as {@code +12026-01-01} are refused. */
     private static LocalDate date(String value) {
         return DATE.matcher(value).matches() ? LocalDate.parse(value) : null;
+    }
+
+    /**
+     * The text as sent, when it is 2 to 100 code points long and holds no NUL, which PostgreSQL
+     * refuses in text; nothing is trimmed.
+     */
+    private static String search(String value) {
+        int length = value.codePointCount(0, value.length());
+        return length >= Q_MIN_LENGTH && length <= Q_MAX_LENGTH && value.indexOf('\0') < 0 ? value : null;
     }
 
     private static BigDecimal amount(String value) {

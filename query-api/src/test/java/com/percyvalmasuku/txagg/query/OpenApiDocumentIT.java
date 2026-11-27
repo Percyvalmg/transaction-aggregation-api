@@ -98,6 +98,21 @@ class OpenApiDocumentIT {
     }
 
     @Test
+    void listsTheSearchWithItsLengthBounds() throws Exception {
+        JsonNode list = generated().at("/paths/~1transactions/get");
+        JsonNode q = list.get("parameters").valueStream()
+                .filter(parameter -> parameter.get("name").asString().equals("q"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("q documented"));
+
+        assertThat(list.get("operationId").asString()).isEqualTo("listTransactions");
+        assertThat(q.get("in").asString()).isEqualTo("query");
+        assertThat(q.get("required").asBoolean()).as("q optional").isFalse();
+        assertThat(q.at("/schema/minLength").asInt()).isEqualTo(2);
+        assertThat(q.at("/schema/maxLength").asInt()).isEqualTo(100);
+    }
+
+    @Test
     void documentsTheFourAggregateEndpointsWithTheirParametersAndSpendRules() throws Exception {
         JsonNode paths = JsonMapper.shared().readTree(ComposeFile.path(COMMITTED).toFile()).get("paths");
         Map<String, List<String>> parameters = Map.of(

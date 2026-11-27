@@ -1,6 +1,6 @@
 # 0017. Search is an ILIKE substring match scoped to the customer
 
-- Status: accepted, not built yet. Transaction search is Story 5.3, which has not been implemented; `GET /transactions` has no search parameter today. This record is the design that story will follow.
+- Status: accepted, built in Story 5.3. `GET /transactions` takes an optional `q`, matched as below; no index serves it in this build.
 - Date: 2026-11-16
 
 ## Context
@@ -9,7 +9,7 @@ A customer should be able to find transactions by a fragment of their descriptio
 
 ## Decision
 
-Search is a case-insensitive substring match on `description` with PostgreSQL's `ILIKE`, inside the same customer-scoped, keyset-paginated query as the other list filters. The search text, the query parameter `q`, is bound as a statement parameter, and `%` and `_` in it match literally. It must be 2 to 100 characters, and it never appears in a log line, span attribute or metric tag. No extra index is added in this build: the customer filter narrows the scan to one customer's rows first.
+Search is a case-insensitive substring match on `description` with PostgreSQL's `ILIKE`, inside the same customer-scoped, keyset-paginated query as the other list filters. The search text, the query parameter `q`, is bound as a statement parameter, and `%` and `_` in it match literally. It must be 2 to 100 Unicode code points, hold no NUL (U+0000), and is matched as sent, without trimming; `%`, `_` and `\` in it are escaped with `\` in Java and the predicate is `description ilike :pattern escape '\'`. It is part of the cursor fingerprint, so a cursor is refused with another or no `q`. Matching is accent-sensitive (`q=cafe` does not find `Café`), and case folding of non-ASCII letters follows the database's locale (`LC_CTYPE`; the compose PostgreSQL image's is UTF-8). It never appears in a log line, span attribute or metric tag. No extra index is added in this build: the customer filter narrows the scan to one customer's rows first.
 
 The production path is a `pg_trgm` GIN index on `description` (`gin_trgm_ops`), which PostgreSQL can use for the same `ILIKE` predicate without changing the query. Trigrams need at least three characters, so with the index the minimum length of `q` would rise from 2 to 3; a two-character search cannot use it.
 

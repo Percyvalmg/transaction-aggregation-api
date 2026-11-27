@@ -50,6 +50,10 @@ http:
       value: ""
       type: query
       disabled: true
+    - name: q
+      value: spaza
+      type: query
+      disabled: true
   auth: inherit
 
 runtime:
@@ -68,5 +72,6 @@ settings:
 docs: |-
   Newest first, paged by `nextCursor` (pass it as `cursor`). Enable filters as needed:
   `source` CARD|EFT|CASH_VOUCHER|POS, `direction` CREDIT|DEBIT,
-  `status` PENDING|CATEGORISED|OVERRIDDEN, `minAmount`/`maxAmount` decimal strings.
+  `status` PENDING|CATEGORISED|OVERRIDDEN, `minAmount`/`maxAmount` decimal strings,
+  `q` text the description contains (case-insensitive, 2 to 100 characters).
   Stores the first item's id in `transactionId`.

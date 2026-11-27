@@ -119,9 +119,9 @@ can restore it and move the amount between rollups in the same database transact
 
 ### A trigram index for search
 
-Transaction search is designed as a case-insensitive substring match on the description with
-`ILIKE`, scoped to the customer ([ADR 0017](adr/0017-search-is-an-ilike-substring-match-scoped-to-the-customer.md)).
-It is not built yet (Story 5.3). At production volumes, a `pg_trgm` GIN index on the description
+Transaction search (`q` on `GET /transactions`, Story 5.3) is a case-insensitive substring match on
+the description with `ILIKE`, scoped to the customer ([ADR 0017](adr/0017-search-is-an-ilike-substring-match-scoped-to-the-customer.md)).
+No index serves it in this build: the customer filter narrows the scan to one customer's rows. At production volumes, a `pg_trgm` GIN index on the description
 lets PostgreSQL answer the same `ILIKE` query without reading every one of the customer's rows.
 Trigrams need at least three characters, so a two-character search would still scan; raising the
 minimum length of `q` to 3 would come with the index.
