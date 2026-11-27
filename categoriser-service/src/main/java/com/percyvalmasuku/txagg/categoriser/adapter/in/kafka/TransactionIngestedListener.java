@@ -8,6 +8,8 @@ import com.percyvalmasuku.txagg.contracts.events.TransactionCategorised;
 import com.percyvalmasuku.txagg.contracts.events.TransactionIngested;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
@@ -28,6 +30,10 @@ import org.springframework.kafka.core.KafkaOperations;
  * only once the produce is acknowledged, so the consumed offset is committed after it and never
  * before. Any failure is the error handler's: invalid records go to the dead-letter topic, anything
  * else, an unacknowledged produce included, is retried.
+ *
+ * <p>The consume span (the listener's observation) is tagged with the event's {@code transactionId}
+ * and {@code eventId}, so a transaction's trace can be found by its id (AD-14); nothing else of the
+ * event is added to it.
  */
 public class TransactionIngestedListener {
 
@@ -44,6 +50,7 @@ public class TransactionIngestedListener {
     private final Duration sendTimeout;
     private final Clock clock;
     private final MeterRegistry meters;
+    private final ObservationRegistry observations;
 
     /**
      * @param sendTimeout how long to wait for the acknowledgement before the record is retried
@@ -54,17 +61,33 @@ public class TransactionIngestedListener {
             Duration sendTimeout,
             Clock clock,
             MeterRegistry meters) {
+        this(chain, producer, sendTimeout, clock, meters, ObservationRegistry.NOOP);
+    }
+
+    /**
+     * @param sendTimeout how long to wait for the acknowledgement before the record is retried
+     * @param observations where the listener's consume observation is current
+     */
+    public TransactionIngestedListener(
+            CategorisationChain chain,
+            KafkaOperations<String, TransactionCategorised> producer,
+            Duration sendTimeout,
+            Clock clock,
+            MeterRegistry meters,
+            ObservationRegistry observations) {
         this.chain = Objects.requireNonNull(chain, "chain");
         this.producer = Objects.requireNonNull(producer, "producer");
         this.sendTimeout = Objects.requireNonNull(sendTimeout, "sendTimeout");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.meters = Objects.requireNonNull(meters, "meters");
+        this.observations = Objects.requireNonNull(observations, "observations");
     }
 
     @KafkaListener(id = GROUP_ID, topics = Topics.TRANSACTION_INGESTED, groupId = GROUP_ID)
     public void on(ConsumerRecord<String, ?> consumed) throws ExecutionException, TimeoutException {
         TransactionToCategorise transaction = IngestedEvents.toCategorise(consumed.value());
         TransactionIngested ingested = (TransactionIngested) consumed.value();
+        tagConsumeSpan(ingested);
         Categorisation categorisation = chain.categorise(transaction);
         TransactionCategorised event = IngestedEvents.categorised(ingested, categorisation, clock.instant());
         String customerId = transaction.customerId().toString();
@@ -91,5 +114,14 @@ public class TransactionIngestedListener {
                 .addKeyValue("source", ingested.getTransaction().getSource())
                 .addKeyValue("categoryCode", event.getCategoryCode())
                 .log();
+    }
+
+    /** Ids only on the consume span: never the description or card reference of the event. */
+    private void tagConsumeSpan(TransactionIngested ingested) {
+        Observation consume = observations.getCurrentObservation();
+        if (consume != null) {
+            consume.highCardinalityKeyValue("transactionId", ingested.getTransaction().getTransactionId())
+                    .highCardinalityKeyValue("eventId", ingested.getEventId());
+        }
     }
 }

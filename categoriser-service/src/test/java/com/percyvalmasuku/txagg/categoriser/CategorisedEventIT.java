@@ -12,6 +12,9 @@ import com.percyvalmasuku.txagg.contracts.events.TransactionCategorised;
 import com.percyvalmasuku.txagg.contracts.events.TransactionIngested;
 import io.apicurio.registry.serde.avro.AvroKafkaDeserializer;
 import io.apicurio.registry.serde.avro.AvroKafkaSerializer;
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.sdk.trace.data.SpanData;
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.net.URI;
@@ -50,6 +53,7 @@ import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.Deserializer;
@@ -115,7 +119,7 @@ class CategorisedEventIT {
         properties.put("txagg.registry.url", registryUrl());
         properties.put("txagg.kafka.send-timeout", "5s");
         properties.put("server.port", 0);
-        service = new SpringApplicationBuilder(CategoriserServiceApplication.class)
+        service = new SpringApplicationBuilder(CategoriserServiceApplication.class, CapturedSpans.class)
                 .run(properties.entrySet().stream().map(p -> "--" + p.getKey() + "=" + p.getValue()).toArray(String[]::new));
         AvroKafkaSerializer<Object> values = new AvroKafkaSerializer<>();
         values.configure(registryConfig(Map.of("apicurio.registry.auto-register", true)), false);
@@ -316,6 +320,41 @@ class CategorisedEventIT {
         assertThat(deadLetters()).isEmpty();
         // The failed sends were logged without the event, which holds the description (NFR5).
         assertThat(output.getAll()).contains("Exception thrown when sending a message").doesNotContain("Lekker");
+    }
+
+    /**
+     * A record whose {@code traceparent} names an upstream span (the outbox relay's) is consumed in
+     * that trace: the consume span is its child, tagged with the transaction and event ids only, and
+     * the categorised record carries the trace on through the observed produce.
+     */
+    @Test
+    @Order(8)
+    void aConsumedRecordContinuesTheTraceOfItsTraceparentIntoTheCategorisedRecord() throws Exception {
+        String traceId = UUID.randomUUID().toString().replace("-", "");
+        String relaySpanId = traceId.substring(0, 16);
+        TransactionIngested event = ingested("4814", "Lekker Telecoms");
+        ProducerRecord<String, Object> traced = new ProducerRecord<>(
+                Topics.TRANSACTION_INGESTED, event.getTransaction().getCustomerId(), event);
+        traced.headers().add("traceparent",
+                ("00-" + traceId + "-" + relaySpanId + "-01").getBytes(StandardCharsets.US_ASCII));
+        avro.send(traced).get();
+
+        ConsumerRecord<String, TransactionCategorised> published = awaitCategorisedRecord(event);
+        Header header = published.headers().lastHeader("traceparent");
+        assertThat(header).as("traceparent of the categorised record").isNotNull();
+        assertThat(new String(header.value(), StandardCharsets.US_ASCII)).startsWith("00-" + traceId + "-");
+
+        await().atMost(PATIENCE).until(() -> CapturedSpans.ofTrace(traceId).stream()
+                .anyMatch(span -> span.getKind() == SpanKind.PRODUCER));
+        List<SpanData> spans = CapturedSpans.ofTrace(traceId);
+        SpanData consume = spans.stream().filter(span -> span.getKind() == SpanKind.CONSUMER).findFirst().orElseThrow();
+        assertThat(consume.getParentSpanId()).as("the consume span's parent").isEqualTo(relaySpanId);
+        assertThat(consume.getAttributes().get(AttributeKey.stringKey("transactionId")))
+                .isEqualTo(event.getTransaction().getTransactionId());
+        assertThat(consume.getAttributes().get(AttributeKey.stringKey("eventId"))).isEqualTo(event.getEventId());
+        assertThat(spans).as("no span of the trace carries the description")
+                .allSatisfy(span -> assertThat(span.getAttributes().asMap().values())
+                        .extracting(String::valueOf).noneMatch(value -> value.contains("Lekker")));
     }
 
     /** For a while: the record's offset is not committed and nothing is dead-lettered. */

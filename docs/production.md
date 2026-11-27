@@ -71,7 +71,7 @@ The outbox relay in `ingestion-service` polls the `outbox` table
 ([ADR 0005](adr/0005-transactional-outbox-with-a-polling-relay.md)). In production, Debezium's
 PostgreSQL connector with the outbox event router would read the write-ahead log instead: no polling
 delay, events in commit order, and no relay code in the service. The `outbox` table stays as it is,
-including the `traceparent` column, which becomes the record header.
+including the `traceparent` column, which becomes the record header (the connector's own tracing would replace the relay's producer span).
 
 ### Running more than one ingestion instance
 

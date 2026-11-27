@@ -76,6 +76,12 @@
       <artifactId>archunit-junit5</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- Spans checked in memory by the tests. -->
+    <dependency>
+      <groupId>io.opentelemetry</groupId>
+      <artifactId>opentelemetry-sdk-testing</artifactId>
+      <scope>test</scope>
+    </dependency>
     <!-- Checks real responses against the committed docs/openapi/query-api.json. -->
     <dependency>
       <groupId>com.atlassian.oai</groupId>

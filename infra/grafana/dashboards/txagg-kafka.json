@@ -484,7 +484,7 @@
       "id": 11,
       "type": "timeseries",
       "title": "Dead-lettered records",
-      "description": "",
+      "description": "Records sent to a dead-letter topic in the last 5 minutes, by service and consumed topic: records no retry can fix (undeserialisable or invalid).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -502,8 +502,8 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (service_name, name) (increase(spring_kafka_template_milliseconds_count{name=~\"deadLetter.*\"}[5m]))",
-          "legendFormat": "{{service_name}} {{name}}",
+          "expr": "sum by (service_name, topic) (increase(txagg_listener_records_dead_lettered_total[5m]))",
+          "legendFormat": "{{service_name}} {{topic}}",
           "range": true,
           "instant": false
         }
@@ -640,6 +640,65 @@
       "fieldConfig": {
         "defaults": {
           "unit": "ms",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Retried deliveries",
+      "description": "Per minute, by service and consumed topic: failed deliveries the listener retries (registry, broker or database out of reach). A steady rate means a partition is held.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 43,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sum by (service_name, topic) (rate(txagg_listener_records_retried_total[5m])) * 60",
+          "legendFormat": "{{service_name}} {{topic}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 1,

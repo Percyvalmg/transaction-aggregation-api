@@ -21,6 +21,9 @@ spring:
       # Without the broker the categorised and dead-letter topics cannot be declared, and the broker
       # creates none: start-up fails and compose restarts the service.
       fail-fast: true
+    listener:
+      # Each consume is a span continuing the trace of the record's traceparent header (AD-14).
+      observation-enabled: true
 
 txagg:
   kafka:

@@ -4,6 +4,8 @@ import com.percyvalmasuku.txagg.contracts.Topics;
 import com.percyvalmasuku.txagg.query.application.ApplyTransition;
 import com.percyvalmasuku.txagg.query.application.Transition;
 import com.percyvalmasuku.txagg.query.domain.ReadTransaction;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import java.time.ZoneId;
 import java.util.Objects;
 import java.util.function.Function;
@@ -18,6 +20,10 @@ import org.springframework.kafka.annotation.KafkaListener;
  * container. It maps and validates the event and hands it to {@link ApplyTransition}, the one
  * writer; it writes nothing itself. A failure is the error handler's: invalid records go to the
  * dead-letter topic of their topic, anything else is retried.
+ *
+ * <p>Each projection's consume span (the listener's observation) is tagged with the event's
+ * {@code transactionId} and {@code eventId}, so a transaction's trace can be found by its id
+ * (AD-14); nothing else of the event is added to it.
  */
 public class ReadModelListener {
 
@@ -34,10 +40,17 @@ public class ReadModelListener {
 
     private final ApplyTransition applyTransition;
     private final ZoneId businessZone;
+    private final ObservationRegistry observations;
 
     public ReadModelListener(ApplyTransition applyTransition, ZoneId businessZone) {
+        this(applyTransition, businessZone, ObservationRegistry.NOOP);
+    }
+
+    /** @param observations where the listener's consume observation is current */
+    public ReadModelListener(ApplyTransition applyTransition, ZoneId businessZone, ObservationRegistry observations) {
         this.applyTransition = Objects.requireNonNull(applyTransition, "applyTransition");
         this.businessZone = Objects.requireNonNull(businessZone, "businessZone");
+        this.observations = Objects.requireNonNull(observations, "observations");
     }
 
     @KafkaListener(id = INGESTED_ID, topics = Topics.TRANSACTION_INGESTED, groupId = GROUP_ID)
@@ -53,6 +66,7 @@ public class ReadModelListener {
 
     private void apply(EventMapper.Mapped event, Function<ReadTransaction, Transition> transition, String type) {
         ReadTransaction arrived = event.transaction();
+        tagConsumeSpan(arrived, event);
         ApplyTransition.Outcome outcome = applyTransition.apply(transition.apply(arrived));
         // Ids, source, the event's category code and version, and the outcome only: no amount,
         // description or card reference (NFR5).
@@ -66,5 +80,14 @@ public class ReadModelListener {
                 .addKeyValue("rulesetVersion", arrived.rulesetVersion())
                 .addKeyValue("outcome", outcome)
                 .log();
+    }
+
+    /** Ids only on the consume span: never the description or card reference of the event. */
+    private void tagConsumeSpan(ReadTransaction arrived, EventMapper.Mapped event) {
+        Observation consume = observations.getCurrentObservation();
+        if (consume != null) {
+            consume.highCardinalityKeyValue("transactionId", String.valueOf(arrived.transactionId()))
+                    .highCardinalityKeyValue("eventId", String.valueOf(event.eventId()));
+        }
     }
 }

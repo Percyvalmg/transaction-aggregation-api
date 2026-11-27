@@ -68,8 +68,18 @@ public class PosTransactionSource implements TransactionSource, AutoCloseable {
     private final HttpClient httpClient;
     private final RestClient restClient;
 
+    /** With a plain {@link RestClient}: no observation of its requests. */
     public PosTransactionSource(PosSourceSettings settings) {
+        this(settings, RestClient.builder());
+    }
+
+    /**
+     * @param restClient the builder the adapter's client starts from, such as Spring Boot's, whose
+     *     requests are observed (a client span per page); it is cloned, never changed
+     */
+    public PosTransactionSource(PosSourceSettings settings, RestClient.Builder restClient) {
         Objects.requireNonNull(settings, "settings");
+        Objects.requireNonNull(restClient, "restClient");
         this.httpClient = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(settings.connectTimeout())
@@ -77,7 +87,7 @@ public class PosTransactionSource implements TransactionSource, AutoCloseable {
                 .build();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(settings.responseTimeout());
-        this.restClient = RestClient.builder()
+        this.restClient = restClient.clone()
                 .baseUrl(settings.baseUrl().toString())
                 .requestFactory(requestFactory)
                 .build();

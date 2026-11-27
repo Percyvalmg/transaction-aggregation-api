@@ -17,6 +17,9 @@ import org.slf4j.event.Level;
  * The scheduler runs one round per source on its own execution, so a hung source holds back
  * only its own round.
  *
+ * <p>Each unit runs inside the {@link UnitObservation} the round was given, so a tracer can make
+ * every unit (one source, one customer, one poll) a trace of its own.
+ *
  * <p>Log lines carry only {@code source} and {@code customerId} (NFR5). A unit's outcome is logged
  * at INFO when it stored, rejected or failed, and at DEBUG when there was nothing new.
  */
@@ -28,14 +31,28 @@ public class PollRegisteredCustomers {
     private final IngestionStore store;
     private final FetchSourceForCustomer unit;
     private final List<Source> sources;
+    private final UnitObservation observation;
 
     /**
      * @param sources the sources the unit has an adapter for, in the order they are polled
      */
     public PollRegisteredCustomers(IngestionStore store, FetchSourceForCustomer unit, Collection<Source> sources) {
+        this(store, unit, sources, UnitObservation.NONE);
+    }
+
+    /**
+     * @param sources the sources the unit has an adapter for, in the order they are polled
+     * @param observation wraps each run of the unit, one source for one customer
+     */
+    public PollRegisteredCustomers(
+            IngestionStore store,
+            FetchSourceForCustomer unit,
+            Collection<Source> sources,
+            UnitObservation observation) {
         this.store = Objects.requireNonNull(store, "store");
         this.unit = Objects.requireNonNull(unit, "unit");
         this.sources = List.copyOf(sources);
+        this.observation = Objects.requireNonNull(observation, "observation");
     }
 
     /** The sources the unit has an adapter for, in the order {@link #poll()} polls them. */
@@ -95,7 +112,7 @@ public class PollRegisteredCustomers {
     private UnitOutcome runOne(Source source, UUID customerId) {
         UnitOutcome outcome;
         try {
-            outcome = unit.run(source, customerId);
+            outcome = observation.observe(source, customerId, () -> unit.run(source, customerId));
         } catch (RuntimeException e) {
             log.atWarn()
                     .addKeyValue(SOURCE, source)

@@ -352,7 +352,7 @@ SPIKE-02 closed the questions SPIKE-01 left. These remain for the first platform
 | --- | --- |
 | Does `docker compose up` behave as the Testcontainers runs did: PostgreSQL 18 volume path, start-up order, and a token from the host accepted by services inside the network? | Adjust compose only; AD-10 and AD-15 stay as written. **Closed by Story 1.8, see below.** |
 | Do ingestion's contract tests run against the packaged `mock-sources` image within the build order? | Build the image in a preceding step of the same Maven run. **Closed: yes. In CI the step "Images" runs before "Integration and contract tests", where `CardSourceContractIT`, `EftSourceContractIT`, `CashVoucherSourceContractIT` and `PosSourceContractIT` run against the `mock-sources` image (recorded by Story 7.2, 2026-11-21).** |
-| Does the relay's own span link to the ingest trace in the OTLP backend? | Link spans by `eventId`. |
+| Does the relay's own span link to the ingest trace in the OTLP backend? | Link spans by `eventId`. **Closed by Story 7.1 (2026-11-27): linked. The relay starts a producer span as a child of the store span named by the row's `traceparent` and sends that span as the record header; `TraceE2EIT` finds the fetch, store, relay, categoriser and both projections in one trace in Tempo.** |
 
 **Compose behaviour, closed by Story 1.8 (2026-11-17).** It behaves as the Testcontainers runs did;
 AD-10 and AD-15 stand unchanged.
