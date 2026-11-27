@@ -11,8 +11,10 @@ import io.micrometer.tracing.otel.bridge.OtelCurrentTraceContext;
 import io.micrometer.tracing.otel.bridge.OtelTracer;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanId;
+import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
+import io.opentelemetry.sdk.trace.data.EventData;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 import java.util.UUID;
@@ -80,5 +82,25 @@ class PollUnitObservationTest {
         SpanData unit = unitSpan();
         assertThat(unit.getParentSpanId()).isEqualTo(SpanId.getInvalid());
         assertThat(unit.getTraceId()).isNotEqualTo(current.getSpanContext().getTraceId());
+    }
+
+    @Test
+    void aUnitThatReturnsAFailureEndsItsSpanInError() {
+        IllegalStateException failure = new IllegalStateException("the card source is down");
+        UnitOutcome outcome = units.observe(Source.CARD, CUSTOMER,
+                () -> new UnitOutcome(UnitOutcome.Status.FAILED, 0, 0, 0, 0, 0, failure));
+
+        assertThat(outcome.failureCause()).contains(failure);
+        SpanData unit = unitSpan();
+        assertThat(unit.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
+        assertThat(unit.getEvents()).extracting(EventData::getName).contains("exception");
+    }
+
+    @Test
+    void aUnitThatSucceedsEndsItsSpanWithoutAnError() {
+        units.observe(Source.CARD, CUSTOMER, () -> new UnitOutcome(UnitOutcome.Status.SUCCEEDED, 0, 0, 0, 1));
+
+        assertThat(unitSpan().getStatus().getStatusCode()).isNotEqualTo(StatusCode.ERROR);
+        assertThat(unitSpan().getEvents()).isEmpty();
     }
 }

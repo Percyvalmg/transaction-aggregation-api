@@ -28,11 +28,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import org.apache.avro.Schema;
 import org.apache.avro.generic.GenericDatumReader;
 import org.apache.avro.generic.GenericRecord;
@@ -344,8 +346,10 @@ class CategorisedEventIT {
         assertThat(header).as("traceparent of the categorised record").isNotNull();
         assertThat(new String(header.value(), StandardCharsets.US_ASCII)).startsWith("00-" + traceId + "-");
 
+        // Spans are captured as they end: the producer's can end before the consume that sent it.
         await().atMost(PATIENCE).until(() -> CapturedSpans.ofTrace(traceId).stream()
-                .anyMatch(span -> span.getKind() == SpanKind.PRODUCER));
+                .map(SpanData::getKind).collect(Collectors.toSet())
+                .containsAll(Set.of(SpanKind.PRODUCER, SpanKind.CONSUMER)));
         List<SpanData> spans = CapturedSpans.ofTrace(traceId);
         SpanData consume = spans.stream().filter(span -> span.getKind() == SpanKind.CONSUMER).findFirst().orElseThrow();
         assertThat(consume.getParentSpanId()).as("the consume span's parent").isEqualTo(relaySpanId);

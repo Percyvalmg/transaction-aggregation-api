@@ -38,7 +38,13 @@ public class PollUnitObservation implements UnitObservation {
         // observation (its parent) nor a span (the tracer's parent when the observation has none).
         observation.parentObservation(null);
         try (var _ = Context.root().makeCurrent()) {
-            return observation.observe(unit);
+            return observation.observe(() -> {
+                UnitOutcome outcome = unit.get();
+                // A failed unit returns its cause rather than throwing it: report it, so the span and
+                // the timer show the failure (the span keeps the exception's type only, AD-14).
+                outcome.failureCause().ifPresent(observation::error);
+                return outcome;
+            });
         }
     }
 }

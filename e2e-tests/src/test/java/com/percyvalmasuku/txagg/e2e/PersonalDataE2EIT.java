@@ -17,6 +17,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntSupplier;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -50,6 +51,8 @@ class PersonalDataE2EIT {
     private static final int SHORTEST_PART = 10;
     private static final Duration ARRIVAL = Duration.ofMinutes(2);
     private static final Duration TRACED = Duration.ofMinutes(2);
+    /** Longer than a span batch, Tempo's indexing and a metric export step together. */
+    private static final Duration SETTLED = Duration.ofSeconds(20);
     private static final int TRACES = 500;
 
     @Test
@@ -77,6 +80,8 @@ class PersonalDataE2EIT {
             QueryApi.read(token, "/transactions?q=" + URLEncoder.encode(searched, StandardCharsets.UTF_8));
             Syncs.awaitEnd(token, Syncs.location(Syncs.request(token)));
         }
+        // The run's window is fixed here: everything it scans was caused by the requests above.
+        Instant runEnd = Instant.now().plusSeconds(1);
         addPeople(forbidden);
         assertThat(forbidden.get("description")).as("descriptions read from the API").isNotEmpty();
         assertThat(forbidden.get("card reference")).as("card references read from the API").isNotEmpty();
@@ -87,10 +92,15 @@ class PersonalDataE2EIT {
                 () -> !Tempo.search("{ span.transactionId = \"" + last + "\" && kind = consumer }", runStart, 1)
                         .isEmpty());
 
+        // Spans leave a service in batches and Tempo indexes them a little later; metrics go at the next
+        // export step. Scan only once the run's traces have stopped arriving for longer than both.
+        String query = "{ resource.service.name =~ \"" + String.join("|", SERVICES)
+                + "\" && name !~ \".*actuator.*\" }";
+        awaitSettled(() -> tracesOfRun(query, runStart, runEnd).size());
+
         List<String> findings = new ArrayList<>();
         int spans = 0;
-        Set<String> traces = tracesOfRun("{ resource.service.name =~ \"" + String.join("|", SERVICES)
-                + "\" && name !~ \".*actuator.*\" }", runStart, Instant.now().plusSeconds(1));
+        Set<String> traces = tracesOfRun(query, runStart, runEnd);
         assertThat(traces).as("traces of the run").isNotEmpty();
         for (String traceId : traces) {
             for (Tempo.Span span : Tempo.trace(traceId)) {
@@ -124,6 +134,21 @@ class PersonalDataE2EIT {
 
         assertThat(findings).as("personal data found in %d spans of %d traces, the logs of %s and %d metric label values",
                 spans, traces.size(), SERVICES, labels).isEmpty();
+    }
+
+    /** Waits until {@code count} has not changed for {@link #SETTLED}. */
+    private static void awaitSettled(IntSupplier count) {
+        int[] last = {-1};
+        Instant[] since = {Instant.now()};
+        Await.until("the run's spans stop arriving", TRACED, () -> {
+            int now = count.getAsInt();
+            if (now != last[0]) {
+                last[0] = now;
+                since[0] = Instant.now();
+                return false;
+            }
+            return !Instant.now().isBefore(since[0].plus(SETTLED));
+        });
     }
 
     /**
