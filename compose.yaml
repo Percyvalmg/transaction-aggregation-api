@@ -178,6 +178,10 @@ services:
     mem_limit: 1280m
     ports:
       - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      # The txagg dashboards (folder "txagg" in Grafana), provisioned from infra/grafana.
+      - ./infra/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/txagg.yaml:ro
+      - ./infra/grafana/dashboards:/otel-lgtm/txagg-dashboards:ro
     healthcheck:
       test: ["CMD", "/otel-lgtm/docker/healthcheck.sh"]
       interval: 10s
