@@ -12,9 +12,13 @@ import io.swagger.v3.oas.annotations.Parameter;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.RecordComponent;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -30,7 +34,7 @@ class TransactionFilterParamsTest {
     @Test
     void noFilterIsTheWholeListAndReadsNoTaxonomy() {
         assertThat(params(Map.of()).filter(taxonomy))
-                .isEqualTo(new Filter(null, null, null, null, null, null, null, null, null));
+                .isEqualTo(new Filter(null, null, null, null, null, null, null, null, null, null));
         assertThat(taxonomy.reads).isZero();
     }
 
@@ -38,12 +42,12 @@ class TransactionFilterParamsTest {
     void parsesEveryFilter() {
         Filter filter = params(Map.of("from", "2026-11-01", "to", "2026-11-30", "categoryCode", "RENT_AND_PREMISES",
                         "groupCode", "OPERATING", "source", "CASH_VOUCHER", "direction", "DEBIT", "status", "OVERRIDDEN",
-                        "minAmount", "0.5", "maxAmount", "999999999999999.9999"))
+                        "minAmount", "0.5", "maxAmount", "999999999999999.9999", "q", "Woolworths"))
                 .filter(taxonomy);
 
         assertThat(filter).isEqualTo(new Filter(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30),
                 "RENT_AND_PREMISES", "OPERATING", Source.CASH_VOUCHER, Direction.DEBIT, CategorisationStatus.OVERRIDDEN,
-                new BigDecimal("0.5"), new BigDecimal("999999999999999.9999")));
+                new BigDecimal("0.5"), new BigDecimal("999999999999999.9999"), "Woolworths"));
         assertThat(taxonomy.reads).as("the taxonomy is read once for both codes").isEqualTo(1);
     }
 
@@ -90,9 +94,49 @@ class TransactionFilterParamsTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"from", "to", "categoryCode", "groupCode", "source", "direction", "status", "minAmount",
-        "maxAmount"})
+        "maxAmount", "q"})
     void anEmptyValueIsMalformed(String name) {
         assertRefused(Map.of(name, ""), name);
+    }
+
+    // --- Search ---------------------------------------------------------------------------------
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ab", "  ", " a", "50%", "f_1", "a\\b", "\u00e9\u00e8", "\uD83D\uDE00\uD83D\uDE00"})
+    void aSearchOfTwoOrMoreCodePointsIsKeptAsSent(String text) {
+        assertThat(params(Map.of("q", text)).filter(taxonomy).search()).isEqualTo(text);
+        assertThat(taxonomy.reads).isZero();
+    }
+
+    @Test
+    void aSearchOfAHundredCodePointsIsAcceptedEvenWhenItIsTwoHundredChars() {
+        String ascii = "a".repeat(100);
+        String emoji = "\uD83D\uDE00".repeat(100);
+
+        assertThat(params(Map.of("q", ascii)).filter(taxonomy).search()).isEqualTo(ascii);
+        assertThat(params(Map.of("q", emoji)).filter(taxonomy).search()).isEqualTo(emoji);
+    }
+
+    @Test
+    void aSearchOutsideTwoToAHundredCodePointsIsRefused() {
+        assertRefused(Map.of("q", "a"), "q");
+        assertRefused(Map.of("q", "\uD83D\uDE00"), "q");
+        assertRefused(Map.of("q", "a".repeat(101)), "q");
+        assertRefused(Map.of("q", "\uD83D\uDE00".repeat(101)), "q");
+    }
+
+    @Test
+    void aSearchHoldingANulIsRefused() {
+        assertRefused(Map.of("q", "a\u0000b"), "q");
+        assertRefused(Map.of("q", "\u0000\u0000"), "q");
+    }
+
+    @Test
+    void theDocumentedSearchBoundsAreTheChecked() throws Exception {
+        var schema = TransactionFilterParams.class.getDeclaredField("q").getAnnotation(Parameter.class).schema();
+
+        assertThat(schema.minLength()).isEqualTo(2);
+        assertThat(schema.maxLength()).isEqualTo(100);
     }
 
     @Test
@@ -124,6 +168,24 @@ class TransactionFilterParamsTest {
     }
 
     @Test
+    void aFingerprintWithoutASearchIsWhatItWasBeforeSearchExisted() {
+        // The canonical form without q is unchanged: SHA-256("source=EFT") and SHA-256("") as before.
+        assertThat(fingerprint(Map.of())).isEqualTo("e3b0c44298fc1c14");
+        assertThat(fingerprint(Map.of("source", "EFT"))).isEqualTo(sha256Prefix("source=EFT"));
+        assertThat(fingerprint(Map.of("source", "EFT", "q", "ab"))).isEqualTo(sha256Prefix("source=EFT&q=ab"));
+    }
+
+    private static String sha256Prefix(String canonical) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest, 0, 8);
+        } catch (NoSuchAlgorithmException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
     void equalAmountsWrittenDifferentlyHaveOneFingerprint() {
         assertThat(fingerprint(Map.of("minAmount", "100", "maxAmount", "250.5")))
                 .isEqualTo(fingerprint(Map.of("minAmount", "100.0000", "maxAmount", "250.50")));
@@ -144,7 +206,13 @@ class TransactionFilterParamsTest {
                 fingerprint(Map.of("groupCode", "UNCATEGORISED")),
                 fingerprint(Map.of("categoryCode", "UNCATEGORISED")),
                 fingerprint(Map.of("source", "EFT", "direction", "DEBIT")),
-                fingerprint(Map.of("status", "PENDING")));
+                fingerprint(Map.of("status", "PENDING")),
+                fingerprint(Map.of("q", "ab")),
+                fingerprint(Map.of("q", "AB")),
+                fingerprint(Map.of("q", "ab ")),
+                fingerprint(Map.of("q", "cd")),
+                fingerprint(Map.of("q", "EFT")),
+                fingerprint(Map.of("q", "EFT", "source", "EFT")));
 
         assertThat(fingerprints).doesNotHaveDuplicates();
     }
@@ -232,7 +300,7 @@ class TransactionFilterParamsTest {
         Map<String, String> all = new HashMap<>(values);
         return new TransactionFilterParams(all.get("from"), all.get("to"), all.get("categoryCode"),
                 all.get("groupCode"), all.get("source"), all.get("direction"), all.get("status"),
-                all.get("minAmount"), all.get("maxAmount"));
+                all.get("minAmount"), all.get("maxAmount"), all.get("q"));
     }
 
     /** A slice of the taxonomy, counting its reads. */

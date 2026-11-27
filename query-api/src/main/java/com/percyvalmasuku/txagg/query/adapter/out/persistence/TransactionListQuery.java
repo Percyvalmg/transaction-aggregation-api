@@ -24,7 +24,9 @@ import org.springframework.stereotype.Repository;
  * {@code (:x is null or ...)} with {@code :x} bound as a typed parameter, null when the filter is not
  * given; nothing is concatenated at runtime. A business-date range is served by the index of
  * {@code V7__transaction_filter_indexes.sql}, a category by its keyset-ordered one; the other filters
- * are applied during the keyset scan.
+ * are applied during the keyset scan. A search (FR23, ADR 0017) is an {@code ILIKE} substring match on
+ * the description, its pattern bound as one parameter; no index serves it yet, the customer filter
+ * narrows the scan, and a {@code pg_trgm} index is the production path.
  */
 @Repository
 public class TransactionListQuery {
@@ -55,6 +57,8 @@ public class TransactionListQuery {
      * @param status where the row stands in categorisation
      * @param minAmount the least amount (the magnitude), inclusive
      * @param maxAmount the greatest amount (the magnitude), inclusive
+     * @param search text the description contains, ignoring case; {@code %}, {@code _} and {@code \}
+     *     in it match themselves (ADR 0017)
      */
     public record Filter(
             LocalDate from,
@@ -65,10 +69,11 @@ public class TransactionListQuery {
             Direction direction,
             CategorisationStatus status,
             BigDecimal minAmount,
-            BigDecimal maxAmount) {
+            BigDecimal maxAmount,
+            String search) {
 
         /** No filter: the whole list. */
-        public static final Filter NONE = new Filter(null, null, null, null, null, null, null, null, null);
+        public static final Filter NONE = new Filter(null, null, null, null, null, null, null, null, null, null);
     }
 
     /**
@@ -88,7 +93,8 @@ public class TransactionListQuery {
                and (cast(:direction as text) is null or direction = cast(:direction as text))
                and (cast(:status as text) is null or categorisation_status = cast(:status as text))
                and (cast(:minAmount as numeric) is null or amount >= cast(:minAmount as numeric))
-               and (cast(:maxAmount as numeric) is null or amount <= cast(:maxAmount as numeric))""";
+               and (cast(:maxAmount as numeric) is null or amount <= cast(:maxAmount as numeric))
+               and (cast(:search as text) is null or description ilike cast(:search as text) escape '\\')""";
     private static final String ORDER = " order by transacted_at desc, transaction_id desc limit :fetch";
     private static final String FIRST_PAGE = SELECT + ORDER;
     private static final String NEXT_PAGE =
@@ -115,7 +121,8 @@ public class TransactionListQuery {
                 .param("direction", name(filter.direction()), Types.VARCHAR)
                 .param("status", name(filter.status()), Types.VARCHAR)
                 .param("minAmount", filter.minAmount(), Types.NUMERIC)
-                .param("maxAmount", filter.maxAmount(), Types.NUMERIC);
+                .param("maxAmount", filter.maxAmount(), Types.NUMERIC)
+                .param("search", containsPattern(filter.search()), Types.VARCHAR);
         if (after != null) {
             statement = statement
                     .param("afterAt", after.transactedAt().atOffset(ZoneOffset.UTC))
@@ -124,6 +131,18 @@ public class TransactionListQuery {
         List<TransactionRow> rows = statement.query(TransactionSelect.ROW).list();
         boolean more = rows.size() > limit;
         return new Slice(more ? rows.subList(0, limit) : rows, more);
+    }
+
+    /**
+     * The {@code ILIKE} pattern of the descriptions containing {@code text}: the text between two
+     * {@code %}, its own {@code \}, {@code %} and {@code _} escaped with {@code \} so they match
+     * themselves; null for null.
+     */
+    static String containsPattern(String text) {
+        if (text == null) {
+            return null;
+        }
+        return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
     }
 
     private static String name(Enum<?> value) {

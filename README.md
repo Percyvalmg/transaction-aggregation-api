@@ -320,12 +320,8 @@ the categoriser for every customer:
 
 ### Trimmed under the schedule
 
-Two stories were not built in time. They are left out of the walkthrough and of `WalkthroughIT`.
+One story was not built in time. It is left out of the walkthrough and of `WalkthroughIT`.
 
-- **Text search** (Story 5.3): `GET /transactions` has no `q` parameter. The chosen technique, a
-  customer-scoped `ILIKE` substring match with a trigram index as the production path, is recorded
-  in [ADR 0017](docs/adr/0017-search-is-an-ilike-substring-match-scoped-to-the-customer.md) as
-  accepted but not built. Filters, pagination and fetch by id are built.
 - **One trace per transaction** (Story 7.1): every service exports its spans and metrics over OTLP
   to Grafana, and the outbox relay copies the `traceparent` stored with each outbox row into the
   Kafka record header, but no test shows that one transaction's spans, from source fetch to both
@@ -351,7 +347,7 @@ Terraform.
 | CAP-5 store and publish cannot drift | Met | `OutboxRelayIT` (paused broker, stop between store and publish), `OutboxStoreIT` |
 | CAP-6 categorisation | Met | Steps 2 and 8; `CategorisationChainTest` (a strategy added in a test), `CategorisedEventIT`, `DemoCategoriesIT` |
 | CAP-7 customer override | Met for later and redelivered categorisations under any rule-set version. Re-categorisation after a rule-set change has no trigger in this build, so it cannot revert an override either. | Step 5; `CategoryOverrideApiIT`, `HandComputedAggregatesApiIT` |
-| CAP-8 retrieval | **Shortfall: no text search** (above). Filters, stable keyset pagination, fetch by id and the taxonomy are met. | Steps 2 and 3; `TransactionsApiIT`, `TransactionFiltersApiIT`, `TransactionByIdApiIT`, `CategoriesApiIT` |
+| CAP-8 retrieval | Met: filters, text search, stable keyset pagination, fetch by id and the taxonomy. | Steps 2 and 3; `TransactionsApiIT`, `TransactionFiltersApiIT`, `TransactionSearchApiIT`, `TransactionByIdApiIT`, `CategoriesApiIT` |
 | CAP-9 aggregates | Met | Steps 4 and 5; `HandComputedAggregatesApiIT`, `AggregatesMatchTransactionsIT` |
 | CAP-10 authentication and tenancy | Met | Step 1; `TransactionsApiIT`, `CategoryOverrideApiIT`, `SyncApiIT`, `SyncE2EIT` |
 | CAP-11 observability | **Shortfall: no proven single trace and no automated personal-data scan** (above). Health endpoints, per-source ingestion metrics and JSON logs are met. | `SmokeIT`, `SourceIsolationE2EIT`, [What to observe](#what-to-observe) |
@@ -482,8 +478,25 @@ curl -s "http://localhost:8080/transactions?direction=DEBIT&groupCode=OPERATING&
   -H "Authorization: Bearer $TOKEN"
 ```
 
+`q` searches the description: a case-insensitive substring match, so in the demo data `q=spaza`
+finds `Kasi Corner Spaza` and `Ubuntu Spaza Shop`. It is 2 to 100 Unicode code points, matched as
+sent (no trimming), and `%`, `_` and `\` in it match themselves. Matching is accent-sensitive
+(`q=cafe` does not find `Café`), and case folding of non-ASCII letters follows the database's locale
+(`LC_CTYPE`; the compose PostgreSQL image's is UTF-8). It combines with every filter. The technique
+is PostgreSQL `ILIKE` scoped to the customer, with no index in this build; a `pg_trgm` GIN index on
+the description is the production path
+([ADR 0017](docs/adr/0017-search-is-an-ilike-substring-match-scoped-to-the-customer.md),
+[production.md](docs/production.md#a-trigram-index-for-search)). The service itself never writes the
+search text to a log line, span or metric; it travels in the query string, so a proxy in front may
+log it ([data protection](docs/data-protection.md)).
+
+```sh
+curl -s "http://localhost:8080/transactions?q=spaza&source=CASH_VOUCHER" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
 A refused filter is a `400` `invalid-parameter` problem whose `parameter` member names it. A
-`nextCursor` holds a fingerprint of the filters it was listed under: send it with the same filters
+`nextCursor` holds a fingerprint of the filters and the search it was listed under: send it with the same filters
 (the page size may change), or it is refused naming `cursor`.
 
 ## Overriding a category

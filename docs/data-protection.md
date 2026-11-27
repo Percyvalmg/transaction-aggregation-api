@@ -43,6 +43,10 @@ The system keeps what categorisation and the aggregates need and nothing else.
   recorded as a code (`SOURCE_UNAVAILABLE`, `TIMEOUT`, `REJECTED`), not as the source's error text.
   An automated scan of every container's logs and exported spans for the demo data's descriptions,
   card references and user names belongs to Story 7.1 and is not built yet.
+- The search text `q` of `GET /transactions` may hold personal data, such as part of a name or
+  reference. `query-api` never writes it to a log line, span or metric, but it travels in the URL
+  query string: an access log in front of `query-api` (proxy, load balancer) must not record query
+  strings, or must redact `q`.
 
 ## Access is limited to the owning customer
 

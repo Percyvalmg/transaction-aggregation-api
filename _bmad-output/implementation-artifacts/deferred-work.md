@@ -271,3 +271,12 @@ Every item above without a `status: closed` or a `resolution: Closed` is listed 
 - source_spec: `_bmad-output/implementation-artifacts/spec-7-3-a-reviewer-goes-from-clone-to-a-working-system-by-the-readme.md`
   summary: The build and test commands need JDK 25 on the host; there is no Docker-only way to run the tests (low).
   evidence: Testcontainers and the e2e suite's `docker compose stop` need the host's Docker; a Maven container would need the Docker socket, `TESTCONTAINERS_HOST_OVERRIDE` and the Docker CLI. The walkthrough needs no JDK.
+
+## Story 5.3 (2026-11-27)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-3-a-customer-searches-their-transactions.md`
+  summary: A search has no statement timeout; a rarely matching `q` reads every one of the customer's rows the other filters leave, holding a pool connection for as long as that takes (medium).
+  evidence: The leading-`%` `ILIKE` can use no index and the keyset `limit` cannot stop early when few rows match; no `query-timeout` is set on `JdbcClient`. Accepted at demo volumes by ADR 0017; a timeout mapped to `503`, or the `pg_trgm` index, would bound it.
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-3-a-customer-searches-their-transactions.md`
+  summary: The `pg_trgm` production path may not serve the catch-all predicate `(cast(:search as text) is null or description ilike …)` under a generic plan, and a GIN on `description` alone has to combine with the `customer_id` keyset scan (medium, unverified).
+  evidence: Settle with `EXPLAIN` after more than five executions of the prepared list query with the index in place; if unused, split the predicate or add `btree_gin` on `(customer_id, description)`. Same open question as Story 5.2's V7 indexes (triage row 4).

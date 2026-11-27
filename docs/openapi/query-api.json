@@ -264,6 +264,17 @@
             "pattern" : "^\\d{1,15}(\\.\\d{1,4})?$"
           }
         }, {
+          "name" : "q",
+          "in" : "query",
+          "description" : "Text the description contains, ignoring case; matched as sent, without trimming, and %, _ and \\ in it match themselves. 2 to 100 Unicode code points, without NUL.",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "example" : "woolworths",
+            "maxLength" : 100,
+            "minLength" : 2
+          }
+        }, {
           "name" : "API-Version",
           "in" : "header",
           "schema" : {
