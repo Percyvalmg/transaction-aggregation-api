@@ -1,0 +1,16 @@
+# Grafana provisioning for the txagg dashboards, mounted into the otel-lgtm container by
+# compose.yaml. The dashboards are the JSON files of infra/grafana/dashboards; Grafana re-reads
+# them every 30 seconds, so an edited file shows without a restart. Edits made in the Grafana UI
+# are not saved back: export the JSON and replace the file instead.
+apiVersion: 1
+
+providers:
+  - name: txagg
+    folder: txagg
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /otel-lgtm/txagg-dashboards
+      foldersFromFilesStructure: false

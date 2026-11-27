@@ -751,6 +751,21 @@ delay). An unknown source, an unknown field or a value out of range gets `400` w
 
 #### What to observe
 
+Grafana (http://localhost:3000, no login) holds five provisioned dashboards in the `txagg` folder,
+built on the metrics below and the services' standard Spring Boot, Kafka and JVM meters:
+
+| Dashboard | Shows |
+|---|---|
+| Pipeline overview | transactions stored and categorised, open breakers, failed units, consumer lag, API errors and logged warnings |
+| Ingestion and sources | units by source and outcome, records stored and rejected, each breaker's state, failure rate, refused calls, retries, bulkhead slots, sync and outbox timings |
+| Categorisation and Kafka | categorisation by strategy, listener rate and latency, lag per topic and partition, sends per template (dead-letter sends stand out) |
+| HTTP APIs | request rate, status mix and latency per endpoint, refused (`401`, `403`) requests |
+| JVM and resources | heap, GC, CPU, threads, database pools, log events by level, restarts |
+
+They are files in `infra/grafana/dashboards`, re-read every 30 seconds; a change made in the
+Grafana UI is not saved, so export the JSON over the file. Rates use a 5-minute window, so a change
+shows within a minute or two.
+
 Which source is unhealthy shows in `ingestion-service`'s metrics, exported over OTLP to the
 `otel-lgtm` backend (every 30 seconds, `TXAGG_OTLP_METRICS_STEP`) and read in Grafana
 (http://localhost:3000, `GRAFANA_PORT`; Explore, Prometheus datasource), or from the shell through
