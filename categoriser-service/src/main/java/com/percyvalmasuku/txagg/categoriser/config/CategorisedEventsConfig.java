@@ -4,6 +4,7 @@ import com.percyvalmasuku.txagg.categoriser.adapter.in.kafka.TransactionIngested
 import com.percyvalmasuku.txagg.categoriser.domain.CategorisationChain;
 import com.percyvalmasuku.txagg.contracts.Topics;
 import com.percyvalmasuku.txagg.contracts.events.TransactionCategorised;
+import com.percyvalmasuku.txagg.telemetry.ListenerRecordMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
 import java.time.Clock;

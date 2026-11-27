@@ -5,6 +5,7 @@ import com.percyvalmasuku.txagg.query.adapter.in.kafka.ReadModelListener;
 import com.percyvalmasuku.txagg.query.application.ApplyTransition;
 import com.percyvalmasuku.txagg.query.application.DailyRollupStore;
 import com.percyvalmasuku.txagg.query.application.ReadModelStore;
+import com.percyvalmasuku.txagg.telemetry.ListenerRecordMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
 import java.time.Duration;

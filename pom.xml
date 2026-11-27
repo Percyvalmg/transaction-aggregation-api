@@ -20,6 +20,7 @@
 
   <modules>
     <module>contracts</module>
+    <module>telemetry</module>
     <module>mock-sources</module>
     <module>ingestion-service</module>
     <module>categoriser-service</module>
@@ -61,6 +62,11 @@
       <dependency>
         <groupId>com.percyvalmasuku.txagg</groupId>
         <artifactId>contracts</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.percyvalmasuku.txagg</groupId>
+        <artifactId>telemetry</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

@@ -1,4 +1,4 @@
-package com.percyvalmasuku.txagg.ingestion.config;
+package com.percyvalmasuku.txagg.telemetry;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

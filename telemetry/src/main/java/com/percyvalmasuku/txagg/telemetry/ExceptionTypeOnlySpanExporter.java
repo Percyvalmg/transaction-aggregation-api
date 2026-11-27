@@ -1,4 +1,4 @@
-package com.percyvalmasuku.txagg.ingestion.config;
+package com.percyvalmasuku.txagg.telemetry;
 
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;

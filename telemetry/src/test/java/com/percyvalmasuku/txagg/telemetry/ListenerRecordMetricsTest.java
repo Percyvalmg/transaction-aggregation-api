@@ -1,9 +1,7 @@
-package com.percyvalmasuku.txagg.categoriser.config;
+package com.percyvalmasuku.txagg.telemetry;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.percyvalmasuku.txagg.categoriser.adapter.in.kafka.InvalidEventException;
-import com.percyvalmasuku.txagg.contracts.Topics;
 import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
@@ -13,14 +11,23 @@ import org.springframework.kafka.listener.ListenerExecutionFailedException;
 
 class ListenerRecordMetricsTest {
 
+    private static final String TOPIC = "txagg.example.v1";
+
+    /** A failure the listener dead-letters at once. */
+    private static final class PoisonException extends RuntimeException {
+        PoisonException() {
+            super("poison");
+        }
+    }
+
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final ListenerRecordMetrics metrics = new ListenerRecordMetrics(
-            registry, List.of(Topics.TRANSACTION_INGESTED), PoisonRecords::isPoison);
+            registry, List.of(TOPIC), failure -> failure.getCause() instanceof PoisonException);
     private final ConsumerRecord<String, Object> consumed =
-            new ConsumerRecord<>(Topics.TRANSACTION_INGESTED, 0, 3L, "customer", "Synthetic purchase");
+            new ConsumerRecord<>(TOPIC, 0, 3L, "customer", "Synthetic purchase");
 
     private double count(String name) {
-        return registry.get(name).tag("topic", Topics.TRANSACTION_INGESTED).counter().count();
+        return registry.get(name).tag("topic", TOPIC).counter().count();
     }
 
     @Test
@@ -35,7 +42,7 @@ class ListenerRecordMetricsTest {
     void aFailedDeliveryThatIsRetriedCountsOnceAndAPoisonRecordNever() {
         metrics.failedDelivery(consumed, new ListenerExecutionFailedException("broker down"), 1);
         metrics.failedDelivery(consumed, new ListenerExecutionFailedException(
-                "listener failed", new InvalidEventException("amount")), 1);
+                "listener failed", new PoisonException()), 1);
 
         assertThat(count(ListenerRecordMetrics.RETRIED)).isEqualTo(1);
     }

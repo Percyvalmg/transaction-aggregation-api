@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import com.percyvalmasuku.txagg.contracts.Topics;
 import com.percyvalmasuku.txagg.query.adapter.in.kafka.InvalidEventException;
+import com.percyvalmasuku.txagg.telemetry.ListenerRecordMetrics;
 import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.ConnectException;

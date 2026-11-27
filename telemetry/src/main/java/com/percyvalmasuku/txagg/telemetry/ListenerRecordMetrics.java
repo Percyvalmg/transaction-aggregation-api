@@ -1,4 +1,4 @@
-package com.percyvalmasuku.txagg.categoriser.config;
+package com.percyvalmasuku.txagg.telemetry;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -23,11 +23,11 @@ import org.springframework.kafka.listener.RetryListener;
  * <p>Both are registered at zero for every topic the listener consumes. The topic consumed is the
  * only tag: never a key, a value or any field of a record (AD-14).
  */
-final class ListenerRecordMetrics implements RetryListener {
+public final class ListenerRecordMetrics implements RetryListener {
 
-    static final String RETRIED = "txagg.listener.records.retried";
-    static final String DEAD_LETTERED = "txagg.listener.records.dead.lettered";
-    static final String TOPIC_TAG = "topic";
+    public static final String RETRIED = "txagg.listener.records.retried";
+    public static final String DEAD_LETTERED = "txagg.listener.records.dead.lettered";
+    public static final String TOPIC_TAG = "topic";
 
     private final Map<String, Counter> retriedByTopic = new TreeMap<>();
     private final Map<String, Counter> deadLetteredByTopic = new TreeMap<>();
@@ -37,7 +37,7 @@ final class ListenerRecordMetrics implements RetryListener {
      * @param topics the topics the listener consumes
      * @param poison the failures that are dead-lettered at once, never retried
      */
-    ListenerRecordMetrics(MeterRegistry registry, Collection<String> topics, Predicate<Exception> poison) {
+    public ListenerRecordMetrics(MeterRegistry registry, Collection<String> topics, Predicate<Exception> poison) {
         Objects.requireNonNull(registry, "registry");
         this.poison = Objects.requireNonNull(poison, "poison");
         for (String topic : topics) {
@@ -60,7 +60,7 @@ final class ListenerRecordMetrics implements RetryListener {
     }
 
     /** {@code consumed} was sent to the dead-letter topic. */
-    void deadLettered(ConsumerRecord<?, ?> consumed) {
+    public void deadLettered(ConsumerRecord<?, ?> consumed) {
         increment(deadLetteredByTopic, consumed.topic());
     }
 

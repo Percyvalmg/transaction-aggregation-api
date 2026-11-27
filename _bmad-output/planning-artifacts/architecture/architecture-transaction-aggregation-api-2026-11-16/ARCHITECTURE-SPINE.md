@@ -58,7 +58,7 @@ An arrow means "may depend on". Anything not drawn is forbidden.
 
 - **Binds:** all
 - **Prevents:** in-process calls or shared classes between pipeline stages; a shared domain library coupling releases.
-- **Rule:** Four deployables in one Maven reactor: `ingestion-service`, `categoriser-service`, `query-api`, `mock-sources`. The `contracts` module holds only: Avro schemas, topic-name constants, the shared Kafka client properties file, the taxonomy file, the four source API descriptions, and the demo customer fixture. A service module depends on `contracts` and on no other service module, in any scope. Services communicate at runtime only through the topics in AD-5; there is no service-to-service HTTP. Only ingestion's source adapters call `mock-sources`.
+- **Rule:** Four deployables in one Maven reactor: `ingestion-service`, `categoriser-service`, `query-api`, `mock-sources`. The `contracts` module holds only: Avro schemas, topic-name constants, the shared Kafka client properties file, the taxonomy file, the four source API descriptions, and the demo customer fixture. The `telemetry` module holds only telemetry code the Kafka services must not let drift (Story 7.1): the span exporter that keeps an exception's type and drops its message (AD-14), auto-configured, and the listener's retried and dead-lettered record counters; no domain code, no event handling. A service module depends on `contracts`, on `telemetry` and on no other module, in any scope. Services communicate at runtime only through the topics in AD-5; there is no service-to-service HTTP. Only ingestion's source adapters call `mock-sources`.
 
 ### AD-2 — One schema, one owner
 
@@ -310,6 +310,7 @@ transaction-aggregation-api/
   .env.example
   infra/                  # postgres init script, keycloak realm
   contracts/              # Avro schemas, topics, Kafka properties, taxonomy, source APIs, demo fixture
+  telemetry/              # type-only span export, listener record counters (no domain code)
   mock-sources/           # four mock endpoints and failure injection
   ingestion-service/      # source adapters, canonical store, outbox, relay, /syncs
   categoriser-service/    # strategies, rules, ingested -> categorised
