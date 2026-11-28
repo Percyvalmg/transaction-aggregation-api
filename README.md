@@ -866,11 +866,15 @@ ID=$(curl -s "http://localhost:8080/transactions?from=2026-01-01&to=2026-01-01&l
   | grep -oE "\"id\":\"[^\"]+\"[^}]*\"transactedAt\":\"2026-01-01T02:$AT\+02:00\"" | cut -d'"' -f4)
 echo "$ID"
 # The trace holding it, searched in Tempo by the transactionId span attribute over the last hour
-# (without start and end, Tempo searches only its most recent spans).
-TRACE=$(curl -s -G http://localhost:3000/api/datasources/proxy/uid/tempo/api/search \
-  --data-urlencode "q={ span.transactionId = \"$ID\" }" \
-  --data-urlencode "start=$(( $(date +%s) - 3600 ))" --data-urlencode "end=$(date +%s)" \
-  | grep -oE '"traceID":"[0-9a-f]+"' | head -n 1 | cut -d'"' -f4)
+# (without start and end, Tempo searches only its most recent spans). Spans reach the search up to
+# a minute after they end, so it asks every 5 seconds for up to a minute.
+for _ in $(seq 12); do
+  TRACE=$(curl -s -G http://localhost:3000/api/datasources/proxy/uid/tempo/api/search \
+    --data-urlencode "q={ span.transactionId = \"$ID\" }" \
+    --data-urlencode "start=$(( $(date +%s) - 3600 ))" --data-urlencode "end=$(date +%s)" \
+    | grep -oE '"traceID":"[0-9a-f]+"' | head -n 1 | cut -d'"' -f4)
+  [ -n "$TRACE" ] && break; sleep 5
+done
 echo "$TRACE"
 # Its spans by service: ingestion-service, mock-sources, categoriser-service and query-api.
 curl -s "http://localhost:3000/api/datasources/proxy/uid/tempo/api/traces/$TRACE" \
@@ -879,8 +883,7 @@ curl -s "http://localhost:3000/api/datasources/proxy/uid/tempo/api/traces/$TRACE
 
 If `ID` is empty, the record is not listed yet: wait a few seconds and run the `ID=` line again.
 
-Spans reach Tempo's search up to a minute after they end: if `TRACE` is empty, wait a few seconds
-and run the `TRACE=` line again. In Grafana, open **Explore**, choose the **Tempo** datasource, and run the TraceQL query
+If `TRACE` is still empty after the minute, run the loop again. In Grafana, open **Explore**, choose the **Tempo** datasource, and run the TraceQL query
 `{ span.transactionId = "<id>" }`, or paste the trace id, to see the same trace as a waterfall.
 `TraceE2EIT` follows these steps for a record it emits, checking each span's parent, also with the
 categoriser stopped while the record is ingested; `PersonalDataE2EIT` scans the exported spans,
