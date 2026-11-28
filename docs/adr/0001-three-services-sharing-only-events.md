@@ -9,7 +9,7 @@ The pipeline has three stages with different loads and failure modes: collecting
 
 ## Decision
 
-Build three deployable services, `ingestion-service`, `categoriser-service` and `query-api`, in one Maven reactor. They communicate only through Kafka topics. There is no service-to-service HTTP and no shared domain library; the only shared module, `contracts`, holds schemas and reference files.
+Build three deployable services, `ingestion-service`, `categoriser-service` and `query-api`, in one Maven reactor. They communicate only through Kafka topics. There is no service-to-service HTTP and no shared domain library; the shared modules are `contracts`, which holds schemas and reference files, and `telemetry`, which holds telemetry code that must not drift between services (type-only span export, listener record counters) and no domain code.
 
 ## Alternatives considered
 

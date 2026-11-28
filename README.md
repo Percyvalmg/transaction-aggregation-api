@@ -12,6 +12,7 @@ locally under Docker Compose; all data is synthetic.
 - [Start](#start)
 - [Walkthrough](#walkthrough): token, transactions of all four sources, taxonomy, aggregates,
   override, sync, a failing source, a categoriser outage
+- [Observability](#observability): traces, metrics, one transaction's trace, health endpoints
 - [Build and test](#build-and-test)
 - [Documentation](#documentation)
 - [Known limitations](#known-limitations)
@@ -325,17 +326,7 @@ the categoriser for every customer:
 
 ## Known limitations
 
-### Trimmed under the schedule
-
-One story was not built in time. It is left out of the walkthrough and of `WalkthroughIT`.
-
-- **One trace per transaction** (Story 7.1): every service exports its spans and metrics over OTLP
-  to Grafana, and the outbox relay copies the `traceparent` stored with each outbox row into the
-  Kafka record header, but no test shows that one transaction's spans, from source fetch to both
-  `query-api` projections, form a single trace. No test scans the exported spans and the container
-  logs for personal data either; log and span fields are kept to ids, sources and category codes by
-  code review only. The README therefore has no observability walkthrough beyond
-  [What to observe](#what-to-observe).
+### Out of scope
 
 Out of scope by design, and described in [docs/production.md](docs/production.md): removing an
 override and keeping its history, per-customer merchant rules, a fraud or rules engine, more than
@@ -357,7 +348,7 @@ Terraform.
 | CAP-8 retrieval | Met: filters, text search, stable keyset pagination, fetch by id and the taxonomy. | Steps 2 and 3; `TransactionsApiIT`, `TransactionFiltersApiIT`, `TransactionSearchApiIT`, `TransactionByIdApiIT`, `CategoriesApiIT` |
 | CAP-9 aggregates | Met | Steps 4 and 5; `HandComputedAggregatesApiIT`, `AggregatesMatchTransactionsIT` |
 | CAP-10 authentication and tenancy | Met | Step 1; `TransactionsApiIT`, `CategoryOverrideApiIT`, `SyncApiIT`, `SyncE2EIT` |
-| CAP-11 observability | **Shortfall: no proven single trace and no automated personal-data scan** (above). Health endpoints, per-source ingestion metrics and JSON logs are met. | `SmokeIT`, `SourceIsolationE2EIT`, [What to observe](#what-to-observe) |
+| CAP-11 observability | Met: one trace per transaction from source fetch to both `query-api` projections, found by the transaction's id; health endpoints; per-source ingestion, outbox and dead-letter metrics; JSON logs; and no personal data in exported spans, service logs or metric labels, checked by scanning all three after a full pipeline run. | [Observability](#observability); `TraceE2EIT`, `PersonalDataE2EIT`, `PipelineMetricsE2EIT`, `SmokeIT`, `SourceIsolationE2EIT`, `RelaySpansTest` |
 | CAP-12 one-command start-up | Met | This README, `WalkthroughIT`, CI |
 
 ### Known issues
@@ -383,17 +374,16 @@ Assumptions of a single `ingestion-service` and `query-api` instance and stop-th
   assume no older instance writes while or after they run.
 - `categoriser-service` reads its rule set once at start-up; a rule change needs a restart.
 
-Work that can be held with no metric or alert, visible only in the logs:
+Work that can be held with no alert:
 
 - A `query-api` partition whose record keeps failing is retried without limit (by design, AD-6),
-  and readiness stays `UP`. This includes a categorised event naming a category code that
-  `query-api`'s taxonomy copy lacks, and a transaction whose daily rollup disagrees with the read
-  model.
+  and readiness stays `UP`; only the retried-deliveries counter
+  (`txagg_listener_records_retried_total`) and the logs show it. This includes a categorised event
+  naming a category code that `query-api`'s taxonomy copy lacks, and a transaction whose daily
+  rollup disagrees with the read model.
 - When sending a poison record to its dead-letter topic fails (registry down, or a topic with more
   partitions than its dead-letter topic), `categoriser-service` and `query-api` retry the recovery
-  on every poll with no back-off.
-- There is no metric for dead-lettered records, retries or the outbox backlog (pending rows and the
-  age of the oldest).
+  on every poll with no back-off; this shows in the logs only.
 - The schema registry client has no connect or read timeout, so a registry that accepts
   connections and never answers holds the consumer.
 - A sync source whose end cannot be written (database outage) stays `IN_PROGRESS` until the service
@@ -415,8 +405,6 @@ API details:
   spend endpoints.
 - After an override, the row's `ruleset_version` depends on whether the override or a racing
   categorisation came first; the API does not show it.
-- Sync log lines that carry `syncId` are dropped by the JSON log encoder, which refuses the key
-  given twice (in the MDC and as a key-value pair).
 
 Not verified, or verified only in part:
 
@@ -770,8 +758,8 @@ built on the metrics below and the services' standard Spring Boot, Kafka and JVM
 | Dashboard | Shows |
 |---|---|
 | Pipeline overview | transactions stored and categorised, open breakers, failed units, consumer lag, API errors and logged warnings |
-| Ingestion and sources | units by source and outcome, records stored and rejected, each breaker's state, failure rate, refused calls, retries, bulkhead slots, sync and outbox timings |
-| Categorisation and Kafka | categorisation by strategy, listener rate and latency, lag per topic and partition, sends per template (dead-letter sends stand out) |
+| Ingestion and sources | units by source and outcome, records stored and rejected, each breaker's state, failure rate, refused calls, retries, bulkhead slots, unit, store, sync and outbox timings, the outbox backlog (pending, parked, oldest pending row's age) and relay publishes by outcome |
+| Categorisation and Kafka | categorisation by strategy, listener rate and latency, lag per topic and partition, sends per template, dead-lettered records and retried deliveries by service and topic |
 | HTTP APIs | request rate, status mix and latency per endpoint, refused (`401`, `403`) requests |
 | JVM and resources | heap, GC, CPU, threads, database pools, log events by level, restarts |
 
@@ -791,9 +779,16 @@ Grafana's Prometheus datasource proxy, which needs no login:
 | `txagg_ingestion_records_rejected_total` | `source` | source records skipped because they could not be normalised |
 | `resilience4j_circuitbreaker_state` | `name`, `state` | 1 for the current state of each breaker (`card`, `eft`, `cash-voucher`, `pos`): `closed`, `open`, `half_open`, … |
 | `resilience4j_circuitbreaker_not_permitted_calls_total`, `resilience4j_circuitbreaker_failure_rate`, `resilience4j_circuitbreaker_calls_milliseconds_count`, `resilience4j_bulkhead_available_concurrent_calls`, `resilience4j_retry_calls_total` | `name`, `kind` | per instance: calls refused while open, failure rate, calls by `kind` (`successful`, `failed`, `ignored`), free bulkhead slots, retries by `kind` |
+| `txagg_outbox_pending`, `txagg_outbox_parked` | none | gauges: outbox rows not yet published, and rows parked after `TXAGG_OUTBOX_MAX_ATTEMPTS` row-specific failures (no longer published) |
+| `txagg_outbox_oldest_pending_age_seconds` | none | gauge: age of the oldest pending outbox row's event; 0 when none is pending |
+| `txagg_outbox_relay_publishes_total` | `outcome` | outbox rows the relay `published`, and rows of batches that `failed` and stay pending for the next batch; a failed batch's rows may include some the broker had already acknowledged, counted `published` again when resent |
+| `txagg_listener_records_retried_total` | `topic` | `categoriser-service` and `query-api`: failed deliveries of a consumed record that are retried (registry, broker or database out of reach) |
+| `txagg_listener_records_dead_lettered_total` | `topic` | `categoriser-service` and `query-api`: consumed records sent to the dead-letter topic (undeserialisable or invalid) |
 
-`source` is `CARD`, `EFT`, `CASH_VOUCHER` or `POS`. No tag holds a customer id, a description or a
-card reference.
+The `txagg_listener_*` counters come from the two services their rows name (the `job` and
+`service_name` labels tell them apart); every other meter above from `ingestion-service`. `source` is `CARD`, `EFT`,
+`CASH_VOUCHER` or `POS`; `topic` is the topic consumed. No tag holds a customer id, a description or
+a card reference.
 
 ```bash
 # Units by source and outcome: with POS failed, POS's failure and then rejected counts rise while
@@ -831,6 +826,91 @@ no instance is shared between sources:
   others' polls. The bulkhead (2 calls of a source at a time, a third refused at once) guards a
   source against concurrent callers, such as the on-demand sync of Epic 6; the single poll thread
   of a source never fills it.
+
+## Observability
+
+Every service exports its traces and metrics over OTLP to the `otel-lgtm` container and writes JSON
+(ECS) logs to standard output. Nothing needs a login.
+
+| What | Where |
+| --- | --- |
+| Grafana: dashboards (folder `txagg`), Explore | http://localhost:3000 |
+| Traces (Tempo), through Grafana's datasource proxy | http://localhost:3000/api/datasources/proxy/uid/tempo/api/search |
+| Metrics (Prometheus), through Grafana's datasource proxy | http://localhost:3000/api/datasources/proxy/uid/prometheus/api/v1/query |
+| Logs | `docker compose logs <service>` |
+
+The dashboards and the metrics are described in [What to observe](#what-to-observe).
+
+### Follow one transaction in a single trace
+
+Each ingestion unit (one source, one customer, one poll) is a trace of its own, holding that unit's
+new transactions. A transaction's trace holds the unit's span (the root), the source fetch (an HTTP
+client span per page, with `mock-sources`' server span under it), the store with its outbox write,
+the outbox relay's publish (a child of the store span: the relay starts it from the `traceparent`
+stored on the outbox row and sends it as the record header), the categoriser's consume and
+produce, and both `query-api` projections, ingested and categorised. The consume and relay spans
+carry the `transactionId` and `eventId`, so the trace is found by the transaction's id. With
+`TOKEN` from walkthrough step 1, emit one card record for `demo-spaza` at the mock, find its id,
+then its trace:
+
+```sh
+# A card record at a time no other record has: 1 January 2026, 00:MM:SS UTC from the clock now.
+AT=$(date -u +%M:%S)
+curl -s -w '\n' -X POST http://localhost:8082/admin/emit -H 'Content-Type: application/json' \
+  -d '{"source":"CARD","customerId":"2540e6ad-271b-41a3-8772-171d45777b1f","count":1,"transactedAt":"2026-01-01T00:'"$AT"'Z"}'
+# One poll (30 s) and a few seconds to categorise and project it.
+sleep 45
+# Its id; the API shows times in South African time (+02:00).
+ID=$(curl -s "http://localhost:8080/transactions?from=2026-01-01&to=2026-01-01&limit=100" \
+  -H "Authorization: Bearer $TOKEN" \
+  | grep -oE "\"id\":\"[^\"]+\"[^}]*\"transactedAt\":\"2026-01-01T02:$AT\+02:00\"" | cut -d'"' -f4)
+echo "$ID"
+# The trace holding it, searched in Tempo by the transactionId span attribute over the last hour
+# (without start and end, Tempo searches only its most recent spans).
+TRACE=$(curl -s -G http://localhost:3000/api/datasources/proxy/uid/tempo/api/search \
+  --data-urlencode "q={ span.transactionId = \"$ID\" }" \
+  --data-urlencode "start=$(( $(date +%s) - 3600 ))" --data-urlencode "end=$(date +%s)" \
+  | grep -oE '"traceID":"[0-9a-f]+"' | head -n 1 | cut -d'"' -f4)
+echo "$TRACE"
+# Its spans by service: ingestion-service, mock-sources, categoriser-service and query-api.
+curl -s "http://localhost:3000/api/datasources/proxy/uid/tempo/api/traces/$TRACE" \
+  | grep -oE '"service.name","value":\{"stringValue":"[^"]+"|"name":"[^"]+","kind":"[A-Z_]+"'
+```
+
+If `ID` is empty, the record is not listed yet: wait a few seconds and run the `ID=` line again.
+
+Spans reach Tempo's search up to a minute after they end: if `TRACE` is empty, wait a few seconds
+and run the `TRACE=` line again. In Grafana, open **Explore**, choose the **Tempo** datasource, and run the TraceQL query
+`{ span.transactionId = "<id>" }`, or paste the trace id, to see the same trace as a waterfall.
+`TraceE2EIT` follows these steps for a record it emits, checking each span's parent, also with the
+categoriser stopped while the record is ingested; `PersonalDataE2EIT` scans the exported spans,
+every service's logs and every metric label value for the demo data's descriptions, card
+references and names (also URL-encoded and JSON-escaped) after a full pipeline run.
+
+Spans and log lines carry only ids (`transactionId`, `customerId`, `syncId`, `eventId`), the
+`source`, category codes and the framework's own fields (HTTP method, status, URI, Kafka topic,
+partition and offset): never a description, a name or a card reference ([data
+protection](docs/data-protection.md)).
+
+### Health
+
+| Service | Liveness | Readiness |
+| --- | --- | --- |
+| `query-api` | http://localhost:8080/actuator/health/liveness | http://localhost:8080/actuator/health/readiness |
+| `ingestion-service` | http://localhost:8081/actuator/health/liveness | http://localhost:8081/actuator/health/readiness |
+| `mock-sources` | http://localhost:8082/actuator/health/liveness | http://localhost:8082/actuator/health/readiness |
+
+Each answers `{"status":"UP"}`. Readiness includes the database and Kafka for the three pipeline
+services. `categoriser-service` publishes no port; read its endpoints inside its container (the
+image has no `curl`, so bash opens the connection):
+
+```sh
+docker compose exec categoriser-service bash -c \
+  "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health/readiness HTTP/1.0\r\n\r\n' >&3 && cat <&3"
+```
+
+Replace `readiness` with `liveness` for the other probe. `docker compose ps` shows every container's
+health check, which reads readiness the same way.
 
 ## Sonar check before a PR
 

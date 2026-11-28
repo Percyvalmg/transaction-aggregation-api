@@ -215,6 +215,14 @@ management:
           include: livenessState
         readiness:
           include: readinessState,db,kafka
+  metrics:
+    distribution:
+      # Buckets for the timers whose p95 the ingestion dashboard shows; without them OTLP exports
+      # only a count and a sum.
+      percentiles-histogram:
+        txagg.ingestion.unit: true
+        txagg.ingestion.store: true
+        tasks.scheduled.execution: true
   otlp:
     metrics:
       export:

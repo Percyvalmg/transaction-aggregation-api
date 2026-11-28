@@ -11,6 +11,9 @@ import static org.mockito.Mockito.when;
 
 import com.percyvalmasuku.txagg.contracts.Topics;
 import com.percyvalmasuku.txagg.query.adapter.in.kafka.InvalidEventException;
+import com.percyvalmasuku.txagg.telemetry.ListenerRecordMetrics;
+import io.micrometer.core.instrument.Tag;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.ConnectException;
 import java.util.List;
 import java.util.Map;
@@ -41,9 +44,10 @@ class ReadModelConfigTest {
     /** Far more attempts than any bounded back-off of this service would allow. */
     private static final int MANY_ATTEMPTS = 25;
 
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     private final KafkaTemplate<Object, byte[]> bytes = template();
     private final KafkaTemplate<Object, Object> events = template();
-    private final CommonErrorHandler handler = new ReadModelConfig().readModelErrorHandler(bytes, events);
+    private final CommonErrorHandler handler = new ReadModelConfig().readModelErrorHandler(bytes, events, meters);
     private final Consumer<?, ?> consumer = mock(Consumer.class);
     // Not running: the handler's back-off sleep returns at once.
     private final MessageListenerContainer container = mock(MessageListenerContainer.class);
@@ -74,6 +78,27 @@ class ReadModelConfigTest {
         verify(consumer, times(MANY_ATTEMPTS)).seek(new TopicPartition(consumed.topic(), 2), 41L);
         verify(bytes, never()).send(any(ProducerRecord.class));
         verify(events, never()).send(any(ProducerRecord.class));
+        assertThat(retried(Topics.TRANSACTION_INGESTED)).as("every failed delivery counted as retried")
+                .isEqualTo(MANY_ATTEMPTS);
+        assertThat(deadLettered(Topics.TRANSACTION_INGESTED)).isZero();
+    }
+
+    private double retried(String topic) {
+        return meters.get(ListenerRecordMetrics.RETRIED).tag("topic", topic).counter().count();
+    }
+
+    private double deadLettered(String topic) {
+        return meters.get(ListenerRecordMetrics.DEAD_LETTERED).tag("topic", topic).counter().count();
+    }
+
+    @Test
+    void theRetryAndDeadLetterCountersExistAtZeroForBothTopicsWithTheTopicTagOnly() {
+        for (String topic : List.of(Topics.TRANSACTION_INGESTED, Topics.TRANSACTION_CATEGORISED)) {
+            assertThat(retried(topic)).isZero();
+            assertThat(deadLettered(topic)).isZero();
+        }
+        assertThat(meters.getMeters()).allSatisfy(meter -> assertThat(meter.getId().getTags())
+                .extracting(Tag::getKey).containsExactly("topic"));
     }
 
     @Test
@@ -110,6 +135,8 @@ class ReadModelConfigTest {
         assertThat(sent.getValue().partition()).isEqualTo(2);
         assertThat(sent.getValue().value()).isEqualTo("event");
         verify(bytes, never()).send(any(ProducerRecord.class));
+        assertThat(deadLettered(Topics.TRANSACTION_INGESTED)).isEqualTo(1);
+        assertThat(retried(Topics.TRANSACTION_INGESTED)).as("poison is not retried").isZero();
     }
 
     @Test
@@ -127,5 +154,7 @@ class ReadModelConfigTest {
         assertThat(sent.getValue().topic()).isEqualTo(ReadModelConfig.CATEGORISED_DEAD_LETTER_TOPIC)
                 .isEqualTo("txagg.transaction.categorised.v1.txagg.query.dlt");
         assertThat(sent.getValue().partition()).isEqualTo(1);
+        assertThat(deadLettered(Topics.TRANSACTION_CATEGORISED)).isEqualTo(1);
+        assertThat(deadLettered(Topics.TRANSACTION_INGESTED)).isZero();
     }
 }

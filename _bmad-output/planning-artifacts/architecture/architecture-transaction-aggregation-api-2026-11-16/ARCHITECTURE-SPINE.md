@@ -58,7 +58,7 @@ An arrow means "may depend on". Anything not drawn is forbidden.
 
 - **Binds:** all
 - **Prevents:** in-process calls or shared classes between pipeline stages; a shared domain library coupling releases.
-- **Rule:** Four deployables in one Maven reactor: `ingestion-service`, `categoriser-service`, `query-api`, `mock-sources`. The `contracts` module holds only: Avro schemas, topic-name constants, the shared Kafka client properties file, the taxonomy file, the four source API descriptions, and the demo customer fixture. A service module depends on `contracts` and on no other service module, in any scope. Services communicate at runtime only through the topics in AD-5; there is no service-to-service HTTP. Only ingestion's source adapters call `mock-sources`.
+- **Rule:** Four deployables in one Maven reactor: `ingestion-service`, `categoriser-service`, `query-api`, `mock-sources`. The `contracts` module holds only: Avro schemas, topic-name constants, the shared Kafka client properties file, the taxonomy file, the four source API descriptions, and the demo customer fixture. The `telemetry` module holds only telemetry code the Kafka services must not let drift (Story 7.1): the span exporter that keeps an exception's type and drops its message (AD-14), auto-configured, and the listener's retried and dead-lettered record counters; no domain code, no event handling. A service module depends on `contracts`, on `telemetry` and on no other module, in any scope. Services communicate at runtime only through the topics in AD-5; there is no service-to-service HTTP. Only ingestion's source adapters call `mock-sources`.
 
 ### AD-2 — One schema, one owner
 
@@ -310,6 +310,7 @@ transaction-aggregation-api/
   .env.example
   infra/                  # postgres init script, keycloak realm
   contracts/              # Avro schemas, topics, Kafka properties, taxonomy, source APIs, demo fixture
+  telemetry/              # type-only span export, listener record counters (no domain code)
   mock-sources/           # four mock endpoints and failure injection
   ingestion-service/      # source adapters, canonical store, outbox, relay, /syncs
   categoriser-service/    # strategies, rules, ingested -> categorised
@@ -352,7 +353,7 @@ SPIKE-02 closed the questions SPIKE-01 left. These remain for the first platform
 | --- | --- |
 | Does `docker compose up` behave as the Testcontainers runs did: PostgreSQL 18 volume path, start-up order, and a token from the host accepted by services inside the network? | Adjust compose only; AD-10 and AD-15 stay as written. **Closed by Story 1.8, see below.** |
 | Do ingestion's contract tests run against the packaged `mock-sources` image within the build order? | Build the image in a preceding step of the same Maven run. **Closed: yes. In CI the step "Images" runs before "Integration and contract tests", where `CardSourceContractIT`, `EftSourceContractIT`, `CashVoucherSourceContractIT` and `PosSourceContractIT` run against the `mock-sources` image (recorded by Story 7.2, 2026-11-21).** |
-| Does the relay's own span link to the ingest trace in the OTLP backend? | Link spans by `eventId`. |
+| Does the relay's own span link to the ingest trace in the OTLP backend? | Link spans by `eventId`. **Closed by Story 7.1 (2026-11-27): linked. The relay starts a producer span as a child of the store span named by the row's `traceparent` and sends that span as the record header; `TraceE2EIT` finds the fetch, store, relay, categoriser and both projections in one trace in Tempo.** |
 
 **Compose behaviour, closed by Story 1.8 (2026-11-17).** It behaves as the Testcontainers runs did;
 AD-10 and AD-15 stand unchanged.

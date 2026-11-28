@@ -2,6 +2,7 @@
   summary: Nothing automated checks that traces and metrics from each service reach the OTLP backend.
   evidence: Export is switched off in `PlatformIT` and `MockSourcesApplicationTest`; a misspelt property or wrong endpoint leaves CI green. Checked by hand in Story 1.1. Fits the end-to-end trace test of Story 7.1.
   status: partly closed by Story 7.3 (2026-11-21): metrics are read from the OTLP backend through Grafana by `SourceIsolationE2EIT` (ingestion units and breaker states), `SyncE2EIT` and `WalkthroughIT` step 7 (POS breaker state); traces stay open for Story 7.1 and are listed under the README's known limitations.
+  resolution: Closed by Story 7.1 (2026-11-27): `TraceE2EIT` reads one transaction's trace from Tempo through Grafana (source fetch to both query-api projections), `PersonalDataE2EIT` scans the exported spans, `PipelineMetricsE2EIT` reads the outbox and dead-letter metrics.
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-1-system-starts-with-one-command.md`
   summary: Kafka and the schema registry have no volume, so `docker compose down` loses topics, offsets and schemas while PostgreSQL keeps its rows.
   evidence: `compose.yaml` declares only `postgres-data`. Harmless while nothing is stored; Story 1.8 requires a restart on existing volumes, and the registry needs a persistent storage variant.
@@ -49,6 +50,7 @@
   summary: No metrics for the ingestion pipeline: no gauge of pending outbox rows or oldest pending age, and no counters for stored, rejected or failed units, relay failures or lease losses (medium).
   evidence: `management.otlp.metrics` export is configured but nothing registers a meter. A stalled relay or poller shows up only as WARN log lines, and round totals only at DEBUG. Belongs with Epic 7 observability.
   status: partly closed by Story 2.5: `txagg.ingestion.units` (by source and outcome) and the records ingested/rejected counters exist; the outbox backlog gauge and relay counters stay open and are listed under the README's known limitations (Story 7.3).
+  resolution: Closed by Story 7.1 (2026-11-27): `txagg.outbox.pending`, `txagg.outbox.parked`, `txagg.outbox.oldest.pending.age` gauges and `txagg.outbox.relay.publishes` (tag `outcome`); lease losses stay logged only.
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-5-every-stored-transaction-is-published-and-nothing-else.md`
   summary: Published outbox rows are never deleted, so the `outbox` table grows without bound (medium over time).
   evidence: `V2__outbox.sql` has a partial index on pending rows only. No retention job exists and none is documented. Needs a retention window and a purge (scheduled delete of `published_at < now() - interval`).
@@ -136,6 +138,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-3-3-every-ingested-transaction-gets-a-categorised-event.md`
   summary: No metric or alert for dead-lettered records, retry attempts or a partition held by a permanent produce failure (such as an incompatible categorised schema on auto-register), so a stalled categoriser is visible only in logs (medium).
   evidence: Only `txagg.categoriser.categorised` (tag `strategy`) counts successes; `DefaultErrorHandler` logs each retry. Belongs with Epic 7 observability (Story 7.1), tags limited to AD-14's allowed fields.
+  resolution: Closed by Story 7.1 (2026-11-27): `txagg.listener.records.retried` and `txagg.listener.records.dead.lettered` (tag `topic`) in categoriser-service and query-api; no alert rule.
 
 ## Deferred from: code review of story 6.2 (2026-11-20)
 
@@ -184,6 +187,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-3-sync-is-proven-end-to-end-with-one-token-for-two-services.md`
   summary: Sync log lines are dropped in the ECS console format: `SyncWorkers` puts `syncId` in the MDC and `RunSyncSource` adds `syncId` as a key-value pair again, so Logback's structured encoder throws "Duplicate nested pairs added under 'syncId'" and the line is lost (medium, pre-existing since Story 6.1).
   evidence: Seen in the compose stack (`docker logs <ingestion-service>` shows `ConsoleAppender ... failed to append ... Duplicate nested pairs added under 'syncId'`, 4 times in one e2e run) and in `SyncApiIT` output. Fix: drop one of the two (the MDC entry or the key-value) in `SyncWorkers`/`RunSyncSource`, with a test that logs through the ECS format.
+  resolution: Closed by Story 7.1 (2026-11-27): `RunSyncSource` no longer adds `syncId` as a key-value; it comes from the MDC set by `SyncWorkers`.
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-3-sync-is-proven-end-to-end-with-one-token-for-two-services.md`
   summary: An expired token is compared across the two services only by each service's own IT (same status and code), not by one e2e request to both (low).
   evidence: Keycloak issues 15-minute tokens and both services allow Spring's default 60 s clock skew, so an expired Keycloak token needs a realm change or a wait of over 16 minutes; `TransactionsApiIT.anExpiredTokenIsUnauthenticated` and `SyncApiIT.anExpiredTokenOrOneForAnotherAudienceOrIssuerIsUnauthenticated` both assert 401 `unauthenticated`, and `SyncE2EIT` shows the 401 bodies are identical.
@@ -280,3 +284,13 @@ Every item above without a `status: closed` or a `resolution: Closed` is listed 
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-3-a-customer-searches-their-transactions.md`
   summary: The `pg_trgm` production path may not serve the catch-all predicate `(cast(:search as text) is null or description ilike …)` under a generic plan, and a GIN on `description` alone has to combine with the `customer_id` keyset scan (medium, unverified).
   evidence: Settle with `EXPLAIN` after more than five executions of the prepared list query with the index in place; if unused, split the predicate or add `btree_gin` on `(customer_id, description)`. Same open question as Story 5.2's V7 indexes (triage row 4).
+
+## Deferred from: Story 7.1 review (2026-11-27)
+
+- No regression test for the `syncId` log-drop fix in `RunSyncSource`: needs a test that captures a sync run's ECS console output and asserts the "Sync source ended" line appears with `syncId` once.
+- `TraceE2EIT` checks the source fetch span only for CARD and EFT; POS and cash-voucher use the same wiring but are unchecked end to end.
+- Every ingestion unit, including one that fetches nothing, is a root trace: no sampling stance for empty units; state one in `docs/production.md` before production volumes.
+- Which `traceparent` a dead-letter record carries (the original copied by `DeadLetterPublishingRecoverer` or the observed template's own) is untested.
+- A poison record whose dead-letter publish itself fails is redelivered without counting as retried or dead-lettered.
+- The outbox gauges' 2 s query timeout does not cover waiting for a pooled connection (Hikari default 30 s): an exhausted pool can still stall metric export.
+- e2e run: ingestion-service restarted once mid-sync (restart count 1, every service near its 384 MiB limit), turning a PARTIAL sync into FAILED. Likely an out-of-memory kill, not proven; check `OOMKilled` and the memory limits before relying on the suite in CI.

@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
+import com.percyvalmasuku.txagg.ingestion.adapter.in.scheduler.PollUnitObservation;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.metrics.MicrometerIngestionMetrics;
+import com.percyvalmasuku.txagg.ingestion.adapter.out.persistence.JdbcIngestionStore;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.NonTransientSourceException;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.card.CardTransactionSource;
 import com.percyvalmasuku.txagg.ingestion.adapter.out.source.cashvoucher.CashVoucherTransactionSource;
@@ -156,13 +158,22 @@ class SourceIsolationIT extends SharedDatabaseContext {
             assertThat(meters.find("resilience4j.bulkhead.available.concurrent.calls").tag("name", name).gauge())
                     .as("bulkhead of %s", name).isNotNull();
         }
+        // The unit and store observations' timers carry the framework's error tag; no customer id.
+        Set<String> observed = Set.of(PollUnitObservation.OBSERVATION, JdbcIngestionStore.STORE_OBSERVATION);
         Set<String> tagKeys = meters.getMeters().stream()
                 .map(Meter::getId)
-                .filter(id -> id.getName().startsWith("txagg.ingestion."))
+                .filter(id -> id.getName().startsWith("txagg.ingestion.") && !observed.contains(id.getName()))
                 .flatMap(id -> id.getTags().stream())
                 .map(Tag::getKey)
                 .collect(Collectors.toSet());
         assertThat(tagKeys).as("tags of txagg.ingestion.* meters").containsExactlyInAnyOrder("source", "outcome");
+        Set<String> observationTagKeys = meters.getMeters().stream()
+                .map(Meter::getId)
+                .filter(id -> observed.contains(id.getName()))
+                .flatMap(id -> id.getTags().stream())
+                .map(Tag::getKey)
+                .collect(Collectors.toSet());
+        assertThat(observationTagKeys).as("tags of the unit and store observations").isSubsetOf("source", "error");
     }
 
     @Test

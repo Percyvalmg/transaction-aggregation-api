@@ -22,11 +22,12 @@ import org.slf4j.LoggerFactory;
  * one that fails ends it {@code FAILED} with the reason the adapters give its failure; either way
  * with the highest outbox id the unit wrote.
  *
- * <p>Log lines carry only {@code syncId}, {@code customerId} and {@code source} (NFR5).
+ * <p>Log lines carry only {@code customerId} and {@code source} (NFR5); the {@code syncId} comes
+ * from the MDC the caller sets around the run ({@code SyncWorkers}), never as a key-value pair of
+ * its own: a key both in the MDC and on the line would make the structured log drop the line.
  */
 public class RunSyncSource {
 
-    private static final String SYNC_ID = "syncId";
     private static final String CUSTOMER_ID = "customerId";
     private static final String SOURCE = "source";
     private static final Logger log = LoggerFactory.getLogger(RunSyncSource.class);
@@ -81,7 +82,6 @@ public class RunSyncSource {
             } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
                 log.atInfo()
-                        .addKeyValue(SYNC_ID, syncId)
                         .addKeyValue(CUSTOMER_ID, customerId)
                         .addKeyValue(SOURCE, source)
                         .log("Sync source stopped while waiting for its cursor");
@@ -94,7 +94,6 @@ public class RunSyncSource {
         } else if (Thread.currentThread().isInterrupted()) {
             // The service is stopping, not the source failing: nothing is recorded, as for a wait.
             log.atInfo()
-                    .addKeyValue(SYNC_ID, syncId)
                     .addKeyValue(CUSTOMER_ID, customerId)
                     .addKeyValue(SOURCE, source)
                     .log("Sync source stopped while it ran");
@@ -120,7 +119,6 @@ public class RunSyncSource {
             long lastOutboxId) {
         store.endSource(syncId, source, status, reason, lastOutboxId);
         log.atInfo()
-                .addKeyValue(SYNC_ID, syncId)
                 .addKeyValue(CUSTOMER_ID, customerId)
                 .addKeyValue(SOURCE, source)
                 .log("Sync source ended {}{}", status, reason == null ? "" : " (" + reason + ")");

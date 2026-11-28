@@ -6,6 +6,9 @@ import static org.awaitility.Awaitility.await;
 import com.percyvalmasuku.txagg.contracts.Topics;
 import com.percyvalmasuku.txagg.contracts.events.TransactionCategorised;
 import com.percyvalmasuku.txagg.contracts.events.TransactionIngested;
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.sdk.trace.data.SpanData;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -18,6 +21,7 @@ import java.util.UUID;
 import org.apache.kafka.clients.admin.TopicDescription;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.header.Header;
 import org.junit.jupiter.api.AfterAll;
@@ -63,7 +67,7 @@ class CategorisedProjectionIT {
         Map<String, Object> properties = new HashMap<>(DATABASE.properties());
         properties.put("txagg.kafka.bootstrap-servers", KAFKA.getBootstrapServers());
         properties.put("txagg.registry.url", Messaging.registryUrl(REGISTRY));
-        context = new SpringApplicationBuilder(QueryApiApplication.class)
+        context = new SpringApplicationBuilder(QueryApiApplication.class, CapturedSpans.class)
                 .web(WebApplicationType.NONE)
                 .run(QueryDatabase.arguments(properties));
         avro = Messaging.avroProducer(KAFKA, REGISTRY);
@@ -266,5 +270,47 @@ class CategorisedProjectionIT {
         assertThat(Messaging.records(KAFKA, Topics.TRANSACTION_INGESTED + ".txagg.query.dlt"))
                 .noneMatch(dead -> key.equals(dead.key()));
         assertThat(output.getAll()).doesNotContain("Synthetic purchase", "****1234");
+    }
+
+    /**
+     * Both projections continue the trace of their record's {@code traceparent}: each consume span is
+     * a child of the span the header names, tagged with the transaction and event ids only.
+     */
+    @Test
+    void bothProjectionsContinueTheTraceOfTheirRecordsTraceparent() throws Exception {
+        String traceId = UUID.randomUUID().toString().replace("-", "");
+        String relaySpanId = traceId.substring(0, 16);
+        String categoriserSpanId = traceId.substring(16);
+        UUID transaction = UUID.randomUUID();
+        TransactionIngested ingested = ingested(transaction);
+        TransactionCategorised categorised = Messaging.categorised(ingested, "UTILITIES", 1);
+
+        avro.send(traced(Topics.TRANSACTION_INGESTED, ingested, traceId, relaySpanId)).get();
+        awaitRow(transaction, "PENDING", null, null);
+        avro.send(traced(Topics.TRANSACTION_CATEGORISED, categorised, traceId, categoriserSpanId)).get();
+        awaitRow(transaction, "CATEGORISED", "UTILITIES", 1);
+
+        await().atMost(PATIENCE).untilAsserted(() -> assertThat(consumeSpans(traceId))
+                .extracting(SpanData::getParentSpanId)
+                .contains(relaySpanId, categoriserSpanId));
+        assertThat(consumeSpans(traceId)).extracting(SpanData::getParentSpanId)
+                .containsOnly(relaySpanId, categoriserSpanId);
+        assertThat(consumeSpans(traceId)).allSatisfy(span -> {
+            assertThat(span.getAttributes().get(AttributeKey.stringKey("transactionId")))
+                    .isEqualTo(transaction.toString());
+            assertThat(span.getAttributes().get(AttributeKey.stringKey("eventId"))).isIn(
+                    ingested.getEventId(), categorised.getEventId());
+        });
+    }
+
+    private ProducerRecord<String, Object> traced(String topic, Object event, String traceId, String parentSpanId) {
+        ProducerRecord<String, Object> traced = new ProducerRecord<>(topic, key, event);
+        traced.headers().add("traceparent",
+                ("00-" + traceId + "-" + parentSpanId + "-01").getBytes(StandardCharsets.US_ASCII));
+        return traced;
+    }
+
+    private static List<SpanData> consumeSpans(String traceId) {
+        return CapturedSpans.ofTrace(traceId).stream().filter(span -> span.getKind() == SpanKind.CONSUMER).toList();
     }
 }

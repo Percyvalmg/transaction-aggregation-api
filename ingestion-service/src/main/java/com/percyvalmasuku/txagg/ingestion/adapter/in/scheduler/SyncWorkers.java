@@ -19,8 +19,9 @@ import org.slf4j.MDC;
  * Runs each source of a sync on a virtual thread of its own, so a hung or failing source delays
  * neither the request nor the sync's other sources (AD-11). Each run is a {@value #OBSERVATION}
  * observation whose span carries only {@code source}, {@code syncId} and {@code customerId}; its
- * log lines carry {@code syncId} in the MDC, beside the {@code source} and {@code customerId} the
- * unit of work logs itself (NFR5).
+ * log lines carry {@code syncId} in the MDC only, beside the {@code source} and {@code customerId}
+ * the unit of work logs itself (NFR5). Nothing logged inside the run adds {@code syncId} as a
+ * key-value pair: the ECS encoder drops a line whose key is also in the MDC.
  *
  * <p>Closed with the context: runs in progress are interrupted and waited for at most
  * {@link #STOP_TIMEOUT}; a source left unfinished is failed when the service starts again.
@@ -58,6 +59,7 @@ public class SyncWorkers implements SyncDispatcher, AutoCloseable {
                     .highCardinalityKeyValue(CUSTOMER_ID, customerId.toString())
                     .observe(() -> runSyncSource.run(syncId, customerId, source));
         } catch (RuntimeException e) {
+            // The MDC is closed by now, so syncId is a key-value pair here and nowhere else.
             // The source stays IN_PROGRESS until the service starts again; only the type is logged.
             log.atWarn()
                     .addKeyValue(SYNC_ID, syncId)

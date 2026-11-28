@@ -5,9 +5,13 @@ import com.percyvalmasuku.txagg.query.adapter.in.kafka.ReadModelListener;
 import com.percyvalmasuku.txagg.query.application.ApplyTransition;
 import com.percyvalmasuku.txagg.query.application.DailyRollupStore;
 import com.percyvalmasuku.txagg.query.application.ReadModelStore;
+import com.percyvalmasuku.txagg.telemetry.ListenerRecordMetrics;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import java.time.Duration;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -16,6 +20,7 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -40,7 +45,12 @@ import org.springframework.util.backoff.FixedBackOff;
  * <p>The error handler sends a record that can never be applied (undeserialisable or invalid) to
  * the dead-letter topic of its topic at once, on the partition of the record, and consumption goes
  * on. Any other failure, such as the database, the registry or the broker being down, is retried with
- * exponential backoff and no limit: the partition is held and nothing is dead-lettered.
+ * exponential backoff and no limit: the partition is held and nothing is dead-lettered. Retried
+ * deliveries and dead-lettered records are counted by topic ({@link ListenerRecordMetrics}).
+ *
+ * <p>Tracing (AD-14): both listeners are observed ({@code spring.kafka.listener.observation-enabled}),
+ * so each projection is a span of the trace in the record's {@code traceparent}; the dead-letter
+ * templates are observed too, so a dead letter carries that trace on.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({ReadModelProperties.class, TopicProperties.class})
@@ -71,8 +81,11 @@ public class ReadModelConfig {
     }
 
     @Bean
-    ReadModelListener readModelListener(ApplyTransition applyTransition, ReadModelProperties properties) {
-        return new ReadModelListener(applyTransition, properties.businessZone());
+    ReadModelListener readModelListener(
+            ApplyTransition applyTransition,
+            ReadModelProperties properties,
+            ObjectProvider<ObservationRegistry> observations) {
+        return new ReadModelListener(applyTransition, properties.businessZone(), registry(observations));
     }
 
     /**
@@ -108,21 +121,31 @@ public class ReadModelConfig {
      */
     @Bean
     KafkaTemplate<Object, byte[]> deadLetterBytesTemplate(ProducerFactory<?, ?> producerFactory) {
-        return new KafkaTemplate<>(
+        return observed(new KafkaTemplate<>(
                 cast(producerFactory),
-                Map.of(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class));
+                Map.of(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class)));
     }
 
     /** Dead letters of invalid events: the event as consumed, through the shared Avro serializer. */
     @Bean
     KafkaTemplate<Object, Object> deadLetterEventTemplate(ProducerFactory<?, ?> producerFactory) {
-        return new KafkaTemplate<>(cast(producerFactory));
+        return observed(new KafkaTemplate<>(cast(producerFactory)));
+    }
+
+    /** Observed: the template, a bean, takes the context's observation registry once the context is ready. */
+    private static <K, V> KafkaTemplate<K, V> observed(KafkaTemplate<K, V> template) {
+        template.setObservationEnabled(true);
+        return template;
     }
 
     @Bean
     CommonErrorHandler readModelErrorHandler(
             KafkaTemplate<Object, byte[]> deadLetterBytesTemplate,
-            KafkaTemplate<Object, Object> deadLetterEventTemplate) {
+            KafkaTemplate<Object, Object> deadLetterEventTemplate,
+            MeterRegistry meters) {
+        ListenerRecordMetrics metrics = new ListenerRecordMetrics(
+                meters, List.of(Topics.TRANSACTION_INGESTED, Topics.TRANSACTION_CATEGORISED),
+                ListenerFailures::isPoison);
         // A record with no value matches no class: the first template, whose serializer passes null on.
         Map<Class<?>, KafkaOperations<?, ?>> templates = new LinkedHashMap<>();
         templates.put(byte[].class, deadLetterBytesTemplate);
@@ -131,6 +154,7 @@ public class ReadModelConfig {
                 new DeadLetterPublishingRecoverer(templates, ReadModelConfig::deadLetterPartition);
         ConsumerRecordRecoverer recoverer = (consumed, failure) -> {
             deadLetters.accept(consumed, failure);
+            metrics.deadLettered(consumed);
             // The key is the customer id; the value is never logged (NFR5).
             log.atWarn()
                     .setMessage("Record sent to the dead-letter topic")
@@ -147,7 +171,12 @@ public class ReadModelConfig {
         handler.setClassifications(Map.of(), true);
         handler.setBackOffFunction((consumed, failure) ->
                 ListenerFailures.isPoison(failure) ? new FixedBackOff(0, 0) : null);
+        handler.setRetryListeners(metrics);
         return handler;
+    }
+
+    private static ObservationRegistry registry(ObjectProvider<ObservationRegistry> observations) {
+        return observations.getIfAvailable(() -> ObservationRegistry.NOOP);
     }
 
     /** 1 s, 2 s, 4 s … up to 30 s between attempts, for as long as it takes. */

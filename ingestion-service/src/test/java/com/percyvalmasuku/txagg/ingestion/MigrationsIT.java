@@ -134,9 +134,12 @@ class MigrationsIT {
             assertThat(database.asAdmin(
                             "select indexdef from pg_indexes where schemaname = 'ingestion' and indexname = 'outbox_pending_ix'"))
                     .singleElement().asString().endsWith("(id) WHERE ((published_at IS NULL) AND (failed_at IS NULL))");
+            assertThat(database.asAdmin(
+                            "select indexdef from pg_indexes where schemaname = 'ingestion' and indexname = 'outbox_parked_ix'"))
+                    .singleElement().asString().endsWith("(id) WHERE (failed_at IS NOT NULL)");
             assertThat(database.asAdmin("select version from ingestion.flyway_schema_history"
                             + " where version is not null order by installed_rank"))
-                    .containsExactly("1", "2", "3", "4", "5");
+                    .containsExactly("1", "2", "3", "4", "5", "6");
         }
     }
 

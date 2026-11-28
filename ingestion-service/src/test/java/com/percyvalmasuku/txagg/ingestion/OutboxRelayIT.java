@@ -11,7 +11,9 @@ import com.percyvalmasuku.txagg.ingestion.application.OutboxRelay;
 import com.percyvalmasuku.txagg.ingestion.domain.CanonicalTransaction;
 import com.percyvalmasuku.txagg.ingestion.domain.Direction;
 import com.percyvalmasuku.txagg.ingestion.domain.Source;
+import com.percyvalmasuku.txagg.ingestion.adapter.out.metrics.MicrometerOutboxMetrics;
 import io.apicurio.registry.serde.avro.AvroKafkaDeserializer;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Span;
 import java.math.BigDecimal;
@@ -156,6 +158,25 @@ class OutboxRelayIT {
         return outbox().stream().filter(row -> !row.published()).count();
     }
 
+    /** A gauge of the outbox backlog, as the service exports it. */
+    private static double gauge(ConfigurableApplicationContext context, String name) {
+        return context.getBean(MeterRegistry.class).get(name).gauge().value();
+    }
+
+    /** The relay's rows counted with {@code outcome}, as the service exports them. */
+    private static double publishes(ConfigurableApplicationContext context, String outcome) {
+        return context.getBean(MeterRegistry.class).get(MicrometerOutboxMetrics.PUBLISHES)
+                .tag(MicrometerOutboxMetrics.OUTCOME_TAG, outcome).counter().count();
+    }
+
+    /** Waits for the backlog gauges to show {@code pending} and {@code parked} rows (each snapshot lives a second). */
+    private static void awaitBacklog(ConfigurableApplicationContext context, int pending, int parked) {
+        await().atMost(PATIENCE).untilAsserted(() -> {
+            assertThat(gauge(context, MicrometerOutboxMetrics.PENDING)).as("pending gauge").isEqualTo(pending);
+            assertThat(gauge(context, MicrometerOutboxMetrics.PARKED)).as("parked gauge").isEqualTo(parked);
+        });
+    }
+
     private record OutboxRow(
             long id, String eventId, String transactionId, String traceparent, boolean published,
             int attempts, boolean parked) {}
@@ -229,7 +250,11 @@ class OutboxRelayIT {
             OutboxRow row = byEventId.get(event.value().getEventId());
             assertThat(event.key()).isEqualTo(customer.toString()).isLowerCase();
             assertThat(row.traceparent()).isNotNull();
-            assertThat(header(event, "traceparent")).isEqualTo(row.traceparent());
+            // The relay's publish span: in the stored trace, a span of its own (not the store span).
+            String header = header(event, "traceparent");
+            assertThat(header).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}");
+            assertThat(header.substring(3, 35)).as("trace id").isEqualTo(row.traceparent().substring(3, 35));
+            assertThat(header.substring(36, 52)).as("span id").isNotEqualTo(row.traceparent().substring(36, 52));
             assertThat(event.value().getOccurredAt()).isEqualTo(NOW);
             assertCarriesTheStoredTransaction(event.value().getTransaction(), row);
         }
@@ -321,10 +346,15 @@ class OutboxRelayIT {
 
             String kafka = KAFKA.getContainerId();
             DockerClientFactory.instance().client().pauseContainerCmd(kafka).exec();
+            double published = publishes(context, "published");
             try {
                 emptyTheStore();
                 storePage(context, 5);
                 assertThat(pending()).as("ingestion succeeds with the broker paused").isEqualTo(5);
+                awaitBacklog(context, 5, 0);
+                assertThat(gauge(context, MicrometerOutboxMetrics.OLDEST_PENDING_AGE))
+                        .as("age of the oldest pending row's event").isPositive();
+                double failed = publishes(context, "failed");
 
                 long started = System.nanoTime();
                 assertThatThrownBy(relay::publishBatch).isInstanceOf(RuntimeException.class);
@@ -332,6 +362,8 @@ class OutboxRelayIT {
                         .isLessThan(SEND_TIMEOUT.plusSeconds(5));
                 assertThat(pending()).as("rolled back, rows pending").isEqualTo(5);
                 assertThat(outbox()).as("an outage is no row's fault").allMatch(row -> row.attempts() == 0);
+                assertThat(publishes(context, "failed")).as("the rolled-back batch's rows").isEqualTo(failed + 5);
+                assertThat(publishes(context, "published")).isEqualTo(published);
             } finally {
                 DockerClientFactory.instance().client().unpauseContainerCmd(kafka).exec();
             }
@@ -347,6 +379,10 @@ class OutboxRelayIT {
             Set<String> eventIds = outbox().stream().map(OutboxRow::eventId).collect(Collectors.toSet());
             assertThat(eventsWithIds(eventIds).stream().map(event -> event.value().getEventId()).distinct())
                     .containsExactlyInAnyOrderElementsOf(eventIds);
+            assertThat(publishes(context, "published")).as("published once the broker is back")
+                    .isGreaterThanOrEqualTo(published + 5);
+            awaitBacklog(context, 0, 0);
+            assertThat(gauge(context, MicrometerOutboxMetrics.OLDEST_PENDING_AGE)).isZero();
         }
     }
 
@@ -394,9 +430,12 @@ class OutboxRelayIT {
                 .containsExactlyInAnyOrderElementsOf(stored);
         assertThat(customersEvents).extracting(event -> event.value().getEventId())
                 .containsExactlyInAnyOrderElementsOf(rows.stream().map(OutboxRow::eventId).toList());
-        // Stored outside a span: no traceparent on the row, so none on the record.
-        assertThat(rows).allSatisfy(row -> assertThat(row.traceparent()).isNull());
-        assertThat(customersEvents).allSatisfy(event -> assertThat(header(event, "traceparent")).isNull());
+        // Stored outside a unit, each page's store span is a root: the scheduled relay's records
+        // still continue the trace stored on their row, not the relay batch's.
+        Map<String, String> storedTrace = rows.stream()
+                .collect(Collectors.toMap(OutboxRow::eventId, row -> row.traceparent().substring(3, 35)));
+        assertThat(customersEvents).allSatisfy(event -> assertThat(header(event, "traceparent"))
+                .contains("-" + storedTrace.get(event.value().getEventId()) + "-"));
     }
 
     @Test
@@ -412,6 +451,7 @@ class OutboxRelayIT {
 
             assertThatThrownBy(relay::publishBatch).isInstanceOf(RuntimeException.class);
             assertThat(outbox()).extracting(OutboxRow::parked).containsExactly(false, true, false);
+            awaitBacklog(context, 2, 1);
 
             assertThat(relay.publishBatch()).as("the rows behind the parked one").isEqualTo(2);
             assertThat(relay.publishBatch()).isZero();

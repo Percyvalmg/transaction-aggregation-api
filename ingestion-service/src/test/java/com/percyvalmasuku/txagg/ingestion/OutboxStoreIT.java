@@ -30,8 +30,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * Outbox rows on real PostgreSQL (Story 1.5): one per newly inserted transaction, in the page's
- * transaction, none for a duplicate or a page that rolls back, each with the ingest span's
- * {@code traceparent}.
+ * transaction, none for a duplicate or a page that rolls back, each with the {@code traceparent}
+ * of the page's store span.
  */
 class OutboxStoreIT extends SharedDatabaseContext {
 
@@ -151,16 +151,19 @@ class OutboxStoreIT extends SharedDatabaseContext {
     }
 
     @Test
-    void storedOutsideASpanTheTraceparentIsNull() {
+    void storedOutsideASpanEachRowNamesThePagesStoreSpanARootOfItsOwnTrace() {
         assertThat(Span.current().getSpanContext().isValid()).as("no active span").isFalse();
 
-        storePage(claim(), Optional.empty(), "1:0", "C-1");
+        storePage(claim(), Optional.empty(), "1:0", "C-1", "C-2");
 
-        assertThat(outbox()).singleElement().satisfies(row -> assertThat(row.get("traceparent")).isNull());
+        assertThat(outbox()).hasSize(2).extracting(row -> (String) row.get("traceparent"))
+                .allMatch(traceparent -> traceparent.matches("00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}"))
+                .as("one store span for the page")
+                .containsOnly((String) outbox().getFirst().get("traceparent"));
     }
 
     @Test
-    void storedInsideTheIngestSpanEachRowHoldsItsTraceparent() {
+    void storedInsideTheIngestSpanEachRowNamesThePagesStoreSpanAChildInTheIngestTrace() {
         UUID holder = claim();
         Span span = openTelemetry.getTracer("outbox-store-it").spanBuilder("ingest").startSpan();
         SpanContext context = span.getSpanContext();
@@ -171,8 +174,12 @@ class OutboxStoreIT extends SharedDatabaseContext {
         }
 
         assertThat(context.isValid()).isTrue();
-        String expected = "00-" + context.getTraceId() + "-" + context.getSpanId() + "-" + context.getTraceFlags().asHex();
-        assertThat(expected).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}");
-        assertThat(outbox()).hasSize(2).allSatisfy(row -> assertThat(row).containsEntry("traceparent", expected));
+        List<String> stored = outbox().stream().map(row -> (String) row.get("traceparent")).toList();
+        // In the ingest trace, naming the store span rather than the ingest span.
+        assertThat(stored).hasSize(2).allSatisfy(traceparent -> assertThat(traceparent)
+                .matches("00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}")
+                .startsWith("00-" + context.getTraceId() + "-")
+                .doesNotContain("-" + context.getSpanId() + "-"))
+                .as("one store span for the page").containsOnly(stored.getFirst());
     }
 }

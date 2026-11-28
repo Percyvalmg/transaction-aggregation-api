@@ -3,7 +3,8 @@ package com.percyvalmasuku.txagg.ingestion.adapter.out.messaging;
 import com.percyvalmasuku.txagg.contracts.Topics;
 import com.percyvalmasuku.txagg.contracts.events.TransactionIngested;
 import com.percyvalmasuku.txagg.ingestion.application.OutboxRelay;
-import java.nio.charset.StandardCharsets;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.Tracer;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -19,6 +20,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.InvalidRecordException;
 import org.apache.kafka.common.errors.RecordBatchTooLargeException;
@@ -34,8 +36,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * The outbox relay (AD-4), the only class of the service that produces to Kafka. In one local
  * transaction it locks a batch of pending rows with {@code FOR UPDATE SKIP LOCKED} in id order,
- * sends each row's {@code TransactionIngested} event keyed by customer id with the stored
- * {@code traceparent} as a header, waits for every acknowledgement, and marks the rows published.
+ * sends each row's {@code TransactionIngested} event keyed by customer id, waits for every
+ * acknowledgement, and marks the rows published.
  * Any failure rolls the transaction back and the rows stay pending; events already acknowledged
  * are sent again with the next batch (at-least-once).
  *
@@ -44,11 +46,17 @@ import org.springframework.transaction.support.TransactionTemplate;
  * invalid). At {@code maxAttempts} the row is parked ({@code failed_at} set) and later batches skip
  * it, so it cannot stall the rows behind it. Outages count nothing.
  *
- * <p>Log lines carry no field of a transaction: only counts and failure types (NFR5).
+ * <p>Each send is a publish span (see {@link RelaySpans}), a child of the {@code traceparent}
+ * stored on the row, and the record's {@code traceparent} header is that span's context: the
+ * consumers continue the ingest trace through the relay. The template has no Kafka observation of
+ * its own, which would replace that header with the batch's context.
+ *
+ * <p>Every row a batch publishes, and every row of a batch that fails, is reported to
+ * {@link RelayOutcomes}.
+ *
+ * <p>Log lines carry no field of a transaction: only counts, failure types and event ids (NFR5).
  */
 public class KafkaOutboxRelay implements OutboxRelay {
-
-    static final String TRACEPARENT_HEADER = "traceparent";
 
     private static final Logger log = LoggerFactory.getLogger(KafkaOutboxRelay.class);
 
@@ -68,46 +76,67 @@ public class KafkaOutboxRelay implements OutboxRelay {
     private final int batchSize;
     private final Duration sendTimeout;
     private final int maxAttempts;
+    private final RelaySpans spans;
+    private final RelayOutcomes outcomes;
 
     /**
-     * @param batchSize most rows one batch publishes
-     * @param sendTimeout longest wait for the acknowledgements of one batch
-     * @param maxAttempts row-specific failures after which a row is parked
+     * @param settings the batch size, send timeout and attempts of the relay
+     * @param tracer where each row's publish span is started
+     * @param outcomes where the rows published and failed are counted
      */
     public KafkaOutboxRelay(
             JdbcClient jdbc,
             PlatformTransactionManager transactionManager,
             KafkaOperations<String, TransactionIngested> kafka,
             Clock clock,
-            int batchSize,
-            Duration sendTimeout,
-            int maxAttempts) {
-        if (batchSize < 1) {
+            Settings settings,
+            Tracer tracer,
+            RelayOutcomes outcomes) {
+        Objects.requireNonNull(settings, "settings");
+        if (settings.batchSize() < 1) {
             throw new IllegalArgumentException("batchSize must be positive");
         }
-        if (maxAttempts < 1) {
+        if (settings.maxAttempts() < 1) {
             throw new IllegalArgumentException("maxAttempts must be positive");
         }
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
         this.transaction = new TransactionTemplate(transactionManager);
         this.kafka = Objects.requireNonNull(kafka, "kafka");
         this.clock = Objects.requireNonNull(clock, "clock");
-        this.batchSize = batchSize;
-        this.sendTimeout = Objects.requireNonNull(sendTimeout, "sendTimeout");
-        this.maxAttempts = maxAttempts;
+        this.batchSize = settings.batchSize();
+        this.sendTimeout = Objects.requireNonNull(settings.sendTimeout(), "sendTimeout");
+        this.maxAttempts = settings.maxAttempts();
+        this.spans = new RelaySpans(tracer, Topics.TRANSACTION_INGESTED);
+        this.outcomes = Objects.requireNonNull(outcomes, "outcomes");
     }
+
+    /**
+     * @param batchSize most rows one batch publishes
+     * @param sendTimeout longest wait for the acknowledgements of one batch
+     * @param maxAttempts row-specific failures after which a row is parked
+     */
+    public record Settings(int batchSize, Duration sendTimeout, int maxAttempts) {}
 
     @Override
     public int publishBatch() {
+        AtomicInteger locked = new AtomicInteger();
         Integer published;
         try {
-            published = transaction.execute(status -> publish(lockBatch()));
-        } catch (RowFailedException e) {
-            // The batch has rolled back; the attempt is counted in a transaction of its own.
-            countAttempt(e.rowId);
+            published = transaction.execute(status -> {
+                List<OutboxRow> batch = lockBatch();
+                locked.set(batch.size());
+                return publish(batch);
+            });
+        } catch (RuntimeException e) {
+            outcomes.failed(locked.get());
+            if (e instanceof RowFailedException failedRow) {
+                // The batch has rolled back; the attempt is counted in a transaction of its own.
+                countAttempt(failedRow.rowId);
+            }
             throw e;
         }
         int count = Objects.requireNonNullElse(published, 0);
+        outcomes.published(count);
         if (count > 0) {
             log.atDebug().log("Outbox relay published {} events", count);
         }
@@ -136,16 +165,31 @@ public class KafkaOutboxRelay implements OutboxRelay {
 
     private record Send(OutboxRow row, CompletableFuture<?> acknowledgement) {}
 
-    /** Sends one row; a row that cannot be built or whose record the broker refuses fails as that row's. */
+    /**
+     * Sends one row inside its publish span, which ends with the acknowledgement; a row that cannot
+     * be built or whose record the broker refuses fails as that row's.
+     */
     private Send send(OutboxRow row) {
+        Span span = spans.start(row);
+        try {
+            CompletableFuture<?> acknowledgement = sendTraced(row, span);
+            acknowledgement.whenComplete((result, failure) -> RelaySpans.end(span, failure));
+            return new Send(row, acknowledgement);
+        } catch (RuntimeException e) {
+            RelaySpans.end(span, e);
+            throw e;
+        }
+    }
+
+    private CompletableFuture<?> sendTraced(OutboxRow row, Span span) {
         ProducerRecord<String, TransactionIngested> producerRecord;
         try {
-            producerRecord = producerRecord(row);
+            producerRecord = producerRecord(row, span);
         } catch (RuntimeException e) {
             throw new RowFailedException(row.id(), "an outbox row could not be built into an event", e);
         }
-        try {
-            return new Send(row, kafka.send(producerRecord));
+        try (var _ = span.makeCurrent()) {
+            return kafka.send(producerRecord);
         } catch (RuntimeException e) {
             if (refusesTheRecord(e)) {
                 throw new RowFailedException(row.id(), "the broker refused an outbox row's record", e);
@@ -204,11 +248,10 @@ public class KafkaOutboxRelay implements OutboxRelay {
         return rs.getObject(column, OffsetDateTime.class).toInstant();
     }
 
-    private static ProducerRecord<String, TransactionIngested> producerRecord(OutboxRow row) {
+    /** The row's record, whose {@code traceparent} header is the context of its publish span. */
+    private static ProducerRecord<String, TransactionIngested> producerRecord(OutboxRow row, Span span) {
         RecordHeaders headers = new RecordHeaders();
-        if (row.traceparent() != null) {
-            headers.add(TRACEPARENT_HEADER, row.traceparent().getBytes(StandardCharsets.US_ASCII));
-        }
+        RelaySpans.inject(span, headers);
         return new ProducerRecord<>(
                 Topics.TRANSACTION_INGESTED,
                 null,

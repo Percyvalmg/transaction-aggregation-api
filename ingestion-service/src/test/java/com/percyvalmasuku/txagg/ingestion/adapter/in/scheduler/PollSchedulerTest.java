@@ -60,8 +60,9 @@ class PollSchedulerTest {
                 store,
                 new FetchSourceForCustomer(
                         store, wired, clock, Duration.ofMinutes(2), new RecordingIngestionMetrics()),
-                wired.stream().map(TransactionSource::source).toList());
-        scheduler = new PollScheduler(poll, INTERVAL, observations);
+                wired.stream().map(TransactionSource::source).toList(),
+                new PollUnitObservation(observations));
+        scheduler = new PollScheduler(poll, INTERVAL);
         return scheduler;
     }
 
@@ -96,7 +97,7 @@ class PollSchedulerTest {
     }
 
     @Test
-    void eachRoundIsAScheduledExecutionObservationTaggedWithItsSource() {
+    void eachUnitIsARootObservationTaggedWithItsSourceAndCustomer() {
         Set<String> observed = ConcurrentHashMap.newKeySet();
         ObservationRegistry observations = ObservationRegistry.create();
         observations.observationConfig().observationHandler(new ObservationHandler<>() {
@@ -107,7 +108,12 @@ class PollSchedulerTest {
 
             @Override
             public void onStop(Observation.Context context) {
-                observed.add(context.getName() + " source=" + context.getLowCardinalityKeyValue("source").getValue());
+                if (context.getName().equals(PollUnitObservation.OBSERVATION)) {
+                    observed.add(context.getName()
+                            + " source=" + context.getLowCardinalityKeyValue("source").getValue()
+                            + " customerId=" + context.getHighCardinalityKeyValue("customerId").getValue()
+                            + " root=" + (context.getParentObservation() == null));
+                }
             }
         });
         FakeSource eft = new OpaqueTokenEftSource(2);
@@ -116,7 +122,8 @@ class PollSchedulerTest {
 
         await().atMost(PATIENCE).until(() -> observed.size() == 2);
         assertThat(observed).containsExactlyInAnyOrder(
-                "tasks.scheduled.execution source=CARD", "tasks.scheduled.execution source=EFT");
+                PollUnitObservation.OBSERVATION + " source=CARD customerId=" + ALICE + " root=true",
+                PollUnitObservation.OBSERVATION + " source=EFT customerId=" + ALICE + " root=true");
     }
 
     /** A POS source whose fetch blocks until released or interrupted. */
